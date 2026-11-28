@@ -15,13 +15,13 @@ Project configuration lives in `.claude/` (committed). What it does for you:
     (`sudo -u x cat …`) or reached by a recursive search (`grep -r`; use `rg` or
     `git grep`, which skip gitignored files); a call the guard cannot parse
     is denied; `project.pbxproj` asks first;
-  - when you finish a turn with code changes, `just check-affected` runs
-    (`just check` narrowed to the units changed since the last tree that
-    passed; a shared file — the justfile, `tools/`, root config — runs the
-    whole lane; pre-push still runs the whole `just check`); if it fails,
-    you get the output and must fix it before stopping. It waits while
-    background agents of the session are still working and runs in the turn
-    the last of them reports back.
+  - when you finish a turn with code changes, `just check-affected` runs (`just
+    check` narrowed to the units changed since the last tree that passed; a
+    shared file — the justfile, `tools/`, root config — runs the whole lane;
+    pre-push still runs the whole `just check`); if it fails — it runs in the
+    background, so the reply is not held — you are woken with the output in a
+    turn of your own to fix it. It waits while background agents of the session
+    are still working and runs in the turn the last of them reports back.
 - **Rules** (`.claude/rules/`) load when you read files under
   `apps/mobile/lib`, `apps/mobile/android`, `apps/mobile/ios`, `apps/api`,
   `apps/api/web`, `skills` or `infra/claudebox`.

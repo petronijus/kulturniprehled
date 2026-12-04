@@ -3,20 +3,22 @@
 #
 # Run from ANY machine with SSH access to the Proxmox host + macOS VM
 # and 1Password CLI (op-cache). The script:
-#   1. Ensures Windows VM is down and macOS VM is up
+#   1. Starts the macOS VM if it is down (after checking the host has room)
 #   2. Pulls latest main on the VM
 #   3. Builds a signed IPA (manual Distribution signing)
 #   4. Uploads to App Store Connect via xcrun notarytool / altool
-#   5. Optionally shuts down the macOS VM and restarts Windows
+#   5. Leaves the macOS VM as it found it: shut down again if this run started it
 #
 # Usage:
-#   infra/ios/release-from-vm.sh              # swap VMs; ask before swapping back
-#   infra/ios/release-from-vm.sh --swap-back  # swap VMs; swap back without asking
-#   infra/ios/release-from-vm.sh --keep-mac   # swap VMs; leave the macOS VM up
-#   infra/ios/release-from-vm.sh --no-swap    # skip VM power management (VM already up)
+#   infra/ios/release-from-vm.sh              # start the VM if needed, stop it again after
+#   infra/ios/release-from-vm.sh --keep-mac   # leave the macOS VM up afterwards
+#   infra/ios/release-from-vm.sh --stop-mac   # shut the VM down afterwards even if it was up
+#   infra/ios/release-from-vm.sh --no-vm      # skip VM power management (VM already up)
 #
-# Without --swap-back or --keep-mac the final question needs a terminal; with
-# none the script says so and leaves the VMs as they are.
+# Since 2026-12-04 the macOS VM is 8 GB and runs next to the other guests:
+# there is no Windows swap any more, and no other VM is ever touched. The VM is
+# started only when the host has at least MIN_HOST_AVAIL_GB available; with less
+# the script stops and says so. Freeing memory is a human decision.
 
 # Variables expand locally on purpose and the commands run on the remote
 # hosts, where ~ in REPO_DIR expands to the remote home.
@@ -27,7 +29,7 @@ set -euo pipefail
 ### Configuration ############################################################
 PVE_HOST="root@192.0.2.100"
 MAC_VM_ID=108
-WIN_VM_ID=106
+MIN_HOST_AVAIL_GB=${MIN_HOST_AVAIL_GB:-10}   # the 8 GB guest plus headroom for the build
 MAC_HOST="petronijus@192.0.2.154"
 REPO_DIR="~/Documents/Dev/kulturniprehled"
 APPLE_ID="petronijus@example.com"
@@ -39,20 +41,19 @@ info()  { printf '\033[1;34m→ %s\033[0m\n' "$*"; }
 ok()    { printf '\033[1;32m✓ %s\033[0m\n' "$*"; }
 die()   { printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
-NO_SWAP=""
-SWAP_BACK=""   # yes | no | empty = ask at the end
+MANAGE_VM=yes
+STOP_MAC=""   # yes | no | empty = stop it only if this run started it
 for arg in "$@"; do
   case "$arg" in
-    --no-swap) NO_SWAP="--no-swap" ;;
-    --swap-back) SWAP_BACK=yes ;;
-    --keep-mac) SWAP_BACK=no ;;
+    --no-vm | --no-swap) MANAGE_VM=no ;;   # --no-swap: the pre-2026-12-04 name
+    --stop-mac | --swap-back) STOP_MAC=yes ;;
+    --keep-mac) STOP_MAC=no ;;
     *) die "unknown argument: $arg (see the usage at the top of $0)" ;;
   esac
 done
 
-# Every ssh below would otherwise read this script's stdin and swallow the
-# answer meant for the final question; the caller's stdin stays on fd 3.
-exec 3<&0 </dev/null
+# Nothing here reads the caller's stdin; keep every ssh off it.
+exec </dev/null
 
 wait_stopped() {
   local vm=$1 waited=0
@@ -64,23 +65,21 @@ wait_stopped() {
 }
 
 ### 0. VM power management ###################################################
-if [[ "$NO_SWAP" != "--no-swap" ]]; then
-  info "Checking VM states..."
-  WIN_STATUS=$(ssh "$PVE_HOST" "qm status $WIN_VM_ID" 2>/dev/null | awk '{print $2}')
+STARTED_MAC=no
+if [[ "$MANAGE_VM" == yes ]]; then
+  info "Checking the macOS VM..."
   MAC_STATUS=$(ssh "$PVE_HOST" "qm status $MAC_VM_ID" 2>/dev/null | awk '{print $2}')
 
   if [[ "$MAC_STATUS" == "running" ]]; then
     ok "macOS VM already running"
   else
-    if [[ "$WIN_STATUS" == "running" ]]; then
-      info "Shutting down Windows VM (graceful, via guest agent)..."
-      ssh "$PVE_HOST" "qm shutdown $WIN_VM_ID --timeout 120"
-      info "Waiting for Windows VM to stop..."
-      wait_stopped "$WIN_VM_ID"
-      ok "Windows VM stopped"
-    fi
-    info "Starting macOS VM..."
+    AVAIL_GB=$(ssh "$PVE_HOST" "free -g" | awk '/^Mem:/ {print $7}')
+    [[ "$AVAIL_GB" =~ ^[0-9]+$ ]] || die "could not read the host's available memory"
+    ((AVAIL_GB >= MIN_HOST_AVAIL_GB)) \
+      || die "the host has ${AVAIL_GB} GB available, the macOS VM needs ${MIN_HOST_AVAIL_GB}; nothing was started or stopped"
+    info "Starting macOS VM (host has ${AVAIL_GB} GB available)..."
     ssh "$PVE_HOST" "qm start $MAC_VM_ID" 2>&1 | grep -v "^kvm: warning" || true
+    STARTED_MAC=yes
     info "Waiting for SSH..."
     until ssh -o ConnectTimeout=5 -o BatchMode=yes "$MAC_HOST" 'true' 2>/dev/null; do
       sleep 10
@@ -172,22 +171,10 @@ ssh "$MAC_HOST" "bash -lc '
 unset ALTOOL_PW
 ok "Upload complete — ASC will process in ~5-15 min, then Družina auto-distributes to TestFlight"
 
-### 7. Swap VMs back (optional) ##############################################
-if [[ "$NO_SWAP" != "--no-swap" ]]; then
-  if [[ -z "$SWAP_BACK" ]]; then
-    answer=""
-    if [[ -t 3 ]]; then
-      read -r -u 3 -p "Shut down macOS VM and start Windows? [y/N] " answer || true
-      [[ "$answer" =~ ^[Yy]$ ]] && SWAP_BACK=yes || SWAP_BACK=no
-    elif read -r -u 3 answer && [[ -n "$answer" ]]; then
-      [[ "$answer" =~ ^[Yy]$ ]] && SWAP_BACK=yes || SWAP_BACK=no
-    else
-      printf '\033[1;33m! No terminal to ask on: the macOS VM stays up and Windows stays off.\033[0m\n'
-      printf '  Swap back by hand, or pass --swap-back / --keep-mac next time.\n'
-      SWAP_BACK=no
-    fi
-  fi
-  if [[ "$SWAP_BACK" == yes ]]; then
+### 7. Leave the macOS VM as it was found ###################################
+if [[ "$MANAGE_VM" == yes ]]; then
+  [[ -n "$STOP_MAC" ]] || STOP_MAC=$STARTED_MAC
+  if [[ "$STOP_MAC" == yes ]]; then
     info "Shutting down macOS VM..."
     # macOS ignores the ACPI power button, so the VM is stopped from inside.
     # The connection drops as the VM goes down; wait_stopped is the check.
@@ -195,9 +182,8 @@ if [[ "$NO_SWAP" != "--no-swap" ]]; then
       | ssh "$MAC_HOST" 'sudo -S -p "" shutdown -h now' >/dev/null 2>&1 || true
     wait_stopped "$MAC_VM_ID"
     ok "macOS VM stopped"
-    info "Starting Windows VM..."
-    ssh "$PVE_HOST" "qm start $WIN_VM_ID"
-    ok "Windows VM starting"
+  else
+    ok "macOS VM left running"
   fi
 fi
 

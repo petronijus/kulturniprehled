@@ -9,9 +9,11 @@ Build the iOS IPA on the Proxmox macOS VM and upload to App Store Connect
 for TestFlight distribution. The Družina internal testing group auto-
 distributes to Běla — no manual App Store Connect clicks needed.
 
-**Important:** The macOS VM and Windows VM share RAM — only one can run
-at a time. Always shut down Windows gracefully (guest agent) before
-starting macOS.
+**No VM swap (since 2026-12-04).** The macOS VM is 8 GB and runs next to
+the other guests; the Windows VM is not involved and no other VM is ever
+touched. Start 108 only when the host has **≥ 10 GB available**; with less,
+stop and tell the user — freeing memory is their call. Leave 108 as found:
+shut it down at the end if this run started it.
 
 ### 0. Pre-flight
 
@@ -22,21 +24,12 @@ at minimum) and push.
 ### 1. VM power management
 
 ```bash
-# Check VM states
-ssh root@192.0.2.100 'qm status 106; qm status 108'
+ssh root@192.0.2.100 'qm status 108; free -g | head -2'
 ```
 
-- If macOS VM (108) is already running → skip to step 2.
-- If Windows VM (106) is running → shut it down **gracefully** (never
-  force-stop unless user explicitly confirms):
-
-```bash
-ssh root@192.0.2.100 'qm shutdown 106 --timeout 120'
-# Wait for it to stop:
-# ssh root@192.0.2.100 'qm status 106'  → status: stopped
-```
-
-- Start macOS VM:
+- If macOS VM (108) is already running → skip to step 2 (and leave it
+  running at the end).
+- Otherwise check `available` in `free -g` (≥ 10 GB), then start it:
 
 ```bash
 ssh root@192.0.2.100 'qm start 108'
@@ -130,10 +123,7 @@ unset ALTOOL_PW
 Expect `UPLOAD SUCCEEDED`. ASC processes the build in ~5-15 min, then
 Družina auto-distributes to TestFlight.
 
-### 6. VM swap back (ask user)
-
-Ask the user if they want to shut down macOS VM and start Windows back.
-If yes:
+### 6. Shut the VM down again (if this run started it)
 
 ```bash
 # SSH sudo shutdown is the ONLY reliable way to stop this VM — `qm shutdown 108`
@@ -148,13 +138,10 @@ for i in $(seq 1 18); do
   sleep 5
 done
 ssh root@192.0.2.100 'qm status 108 | grep -q stopped || qm stop 108'
-
-# CRITICAL: start Windows ONLY after 108 is confirmed stopped — both at
-# once = 52 GB just for these two on a 64 GB host. And if Windows ever
-# freezes: NEVER qmreset a GPU-passthrough VM (NVIDIA vfio reset bug can
-# take the whole host down — happened 2026-06-05); use qm stop + qm start.
-ssh root@192.0.2.100 'qm status 108 | grep -q stopped && qm start 106'
 ```
+
+Skip this when 108 was already running before the release or the user
+wants it kept up. Never start or stop any other VM.
 
 ### 7. Report
 
@@ -166,9 +153,10 @@ Tell the user (in Czech):
 ## Reference
 
 - VM: `192.0.2.154` (macOS 26.5, OpenCore 1.0.7, Flutter 3.47.5 since 2026-09-29)
-- Proxmox: `root@192.0.2.100` (VM 108 = macOS, VM 106 = Windows)
+- Proxmox: `root@192.0.2.100` (VM 108 = macOS, 8 GB; no other VM is touched)
 - Signing: manual, `Apple Distribution: Petr Parkan Janda (YOURTEAMID)`,
   profile `KP Distribution`
-- Shell script version: `infra/ios/release-from-vm.sh` — `--swap-back` or
-  `--keep-mac` decides the swap back without a terminal (`--no-swap` skips
-  VM power management); tested by `infra/ios/test_release_from_vm.sh`
+- Shell script version: `infra/ios/release-from-vm.sh` — starts 108 after
+  the memory check and shuts it down again if it started it; `--keep-mac`
+  leaves it up, `--stop-mac` stops it even if it was up, `--no-vm` skips VM
+  power management; tested by `infra/ios/test_release_from_vm.sh`

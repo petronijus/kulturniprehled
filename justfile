@@ -177,8 +177,10 @@ play-tracks:
     scripts/play.py tracks
 
 # The API image exactly as scripts/build-push.sh builds it, tagged locally only
+# and then started against a throwaway Postgres + MinIO to prove it serves requests
 build-api: _docker
     docker build --quiet -t kulturniprehled-api:ci -f {{api}}/Dockerfile {{api}}
+    scripts/smoke-api-image.sh kulturniprehled-api:ci
 
 # ── everyday ─────────────────────────────────────────────────────────────
 

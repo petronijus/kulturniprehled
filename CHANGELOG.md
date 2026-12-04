@@ -18,6 +18,16 @@ drives the `vX.Y.Z` tags; per-release detail is on the
   available, and `scripts/mint-pat.sh` takes `--scope` and
   `--expires-days`.
 
+### Fixed
+- **API image holds the tested dependencies.** The image installed with
+  `pip install -e .`, which ignored `uv.lock` and took the newest releases
+  at build time; FastAPI 0.165.1 then failed every request with a 500. It
+  now runs `uv sync --frozen`, and `just ci` / `scripts/build-push.sh`
+  start the built image against a throwaway stack before it can ship.
+- **API starts without `MINIO_PUBLIC_USE_SSL`.** docker-compose passes it
+  as an empty string when `.env` leaves it out; that now means "not set"
+  instead of stopping the API on an invalid boolean.
+
 ### Changed
 - **One code per ticket.** When a ticket carries both a QR code and a
   barcode, only the QR code is shown (server-side; no app update needed).

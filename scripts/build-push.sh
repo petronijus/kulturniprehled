@@ -31,6 +31,8 @@ if [[ "${built}" != "${PLATFORM}" ]]; then
     echo "✗ built ${built}, expected ${PLATFORM} — not pushing" >&2
     exit 1
 fi
+# A built image is not a working one: start it before anything can pull it.
+scripts/smoke-api-image.sh "${REG}:${TAG}"
 docker push "${REG}:${TAG}"
 docker push "${REG}:latest"
 echo "✓ pushed ${REG}:{${TAG},latest}"

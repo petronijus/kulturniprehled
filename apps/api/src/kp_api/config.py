@@ -7,7 +7,7 @@ is missing the process refuses to start.
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -164,6 +164,16 @@ class Settings(BaseSettings):
     rate_limit_auth_refresh: str = "30/minute"
 
     # Derived
+    @field_validator("minio_public_use_ssl", mode="before")
+    @classmethod
+    def _empty_means_unset(cls, value: object) -> object:
+        """docker-compose passes `MINIO_PUBLIC_USE_SSL: ${...:-}`, i.e. an
+        empty string when .env leaves it out; that means "not set" (fall back
+        to `minio_use_ssl`), not an invalid boolean that stops the API."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @property
     def database_url(self) -> str:
         return (

@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kp_api.adapters.storage import minio as storage
-from kp_api.api.deps import CurrentUser, SessionDep, require_scope
+from kp_api.api.deps import CurrentUser, IngestUser, SessionDep, require_scope
 from kp_api.domain.enums import (
     ChangeOp,
     EventCategory,
@@ -35,7 +35,7 @@ from kp_api.domain.schemas import (
     NotificationCreate,
     NotificationResponse,
 )
-from kp_api.domain.scopes import SCOPE_EVENTS_READ
+from kp_api.domain.scopes import SCOPE_EVENTS_INGEST, SCOPE_EVENTS_READ
 from kp_api.notifications import (
     EventGone,
     announce,
@@ -68,9 +68,10 @@ def _utcnow() -> datetime:
 async def list_events(
     session: SessionDep,
     # require_scope instead of CurrentUser: unrestricted credentials pass as
-    # before, and the weekly routine's events:read PAT can read history for
-    # the same-work hard veto without touching the mutating surface.
-    user: Annotated[User, Depends(require_scope(SCOPE_EVENTS_READ))],
+    # before, the weekly routine's events:read PAT can read history for the
+    # same-work hard veto without touching the mutating surface, and the
+    # ticket-ingest PAT can look for an existing event before creating one.
+    user: Annotated[User, Depends(require_scope(SCOPE_EVENTS_READ, SCOPE_EVENTS_INGEST))],
     starts_from: Annotated[datetime | None, Query()] = None,
     starts_to: Annotated[datetime | None, Query()] = None,
     category: Annotated[EventCategory | None, Query()] = None,
@@ -101,7 +102,7 @@ async def list_events(
 async def create_event(
     body: EventCreate,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
 ) -> EventResponse:
     workspace = await _user_workspace(session, user)
     event = Event(
@@ -149,7 +150,7 @@ async def _get_active_event(session: AsyncSession, workspace: Workspace, event_i
 async def get_event(
     event_id: UUID,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
 ) -> EventResponse:
     workspace = await _user_workspace(session, user)
     event = await _get_active_event(session, workspace, event_id)
@@ -161,7 +162,7 @@ async def update_event(
     event_id: UUID,
     body: EventUpdate,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
 ) -> EventResponse:
     workspace = await _user_workspace(session, user)
     event = await _get_active_event(session, workspace, event_id)
@@ -211,7 +212,7 @@ async def notify_event(
     event_id: UUID,
     body: NotificationCreate,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
 ) -> NotificationResponse:
     """Send a notification about the event to every member's phone.
 
@@ -252,7 +253,7 @@ async def request_event_image_upload(
     event_id: UUID,
     body: EventImageUploadRequest,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
 ) -> EventImageUploadResponse:
     """Hand back a presigned PUT URL into the public images bucket.
 

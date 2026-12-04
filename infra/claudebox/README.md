@@ -5,12 +5,13 @@ ai-config's repo-maintenance runner: `claude -p` on the operator
 subscription, tool allow-list, systemd user units, logs under
 `~/.config/kulturni-prehled/logs/`.
 
-Two runs live here:
+Two runs live here, and one token for ad-hoc sessions:
 
 | Run | Trigger | Playbook | Token |
 | --- | --- | --- | --- |
 | **Weekly novelty watcher** | `kulturni-prehled-weekly.timer`, Sat 11:00 Europe/Prague | `skills/kulturni-prehled/claudebox-routine.md` | scoped PAT from `~/.config/kulturni-prehled/kp-token` (0600) |
 | **Season planning** | manual `run-sezona.sh` (via `ssh -t`) | `skills/kulturni-sezona/SKILL.md` + inline substitutions | full PAT fetched from 1Password at launch (interactive) |
+| **Ticket ingest** | any Claude session on the box asked to add a bought ticket | `skills/ticket-parser/SKILL.md` | scoped PAT (`events:read events:ingest`) from `~/.config/kulturni-prehled/kp-ingest-token` (0600) — see [Ingest PAT](#ingest-pat) |
 
 ## One-time setup
 
@@ -57,6 +58,10 @@ Two runs live here:
    #   ssh claudebox 'umask 077; mkdir -p ~/.config/kulturni-prehled; cat > ~/.config/kulturni-prehled/kp-token'
    ```
 
+   This token is the weekly run's only. Ticket ingest has its own,
+   narrower one in a separate file — [Ingest PAT](#ingest-pat) — so neither
+   run's token can do the other's job.
+
 5. Optional — blocked-day checks: nothing to do on this box. The shared
    calendar's **secret iCal address** (Google Calendar → Settings →
    Kocourek&Prdelčička → "Secret address in iCal format") belongs in the
@@ -81,6 +86,53 @@ Two runs live here:
    hosts. Without a hook the alert only reaches the journal — which is how
    three stale weekly runs went unnoticed in 2026-09, so install one.
    Successful runs do not notify: the digest e-mail is the report.
+
+## Ingest PAT
+
+A Claude session on the box that is asked to add a bought concert runs
+the `ticket-parser` skill (`kulturni-prehled-ingest`). `op` is not signed in
+here, so the skill's 1Password lookup comes back empty and it falls back to
+`~/.config/kulturni-prehled/kp-ingest-token`. That token is scoped to
+`events:read events:ingest`: it can list, create, read and PATCH events,
+request presigned image and ticket uploads, register tickets, list an
+event's tickets with their decoded codes, add costs and send a manual
+notification — every call the skill makes — and nothing else. Deletes,
+ticket downloads, cost edits, the season planner, digest and sync answer
+403. The scope's leak analysis is next to `SCOPE_EVENTS_INGEST` in
+`apps/api/src/kp_api/domain/scopes.py`.
+
+Mint it on the prod VM and place it on the claudebox without it touching a
+terminal or another process's argv:
+
+```bash
+# on the prod VM, from /opt/kp:
+docker compose -f infra/docker-compose.yml --env-file .env exec -T api \
+  python -m kp_api.cli mint-pat --email <owner-email> --name claudebox-ingest --quiet \
+  --scope events:read --scope events:ingest \
+  | ssh claudebox 'umask 077; mkdir -p ~/.config/kulturni-prehled \
+      && f=~/.config/kulturni-prehled/kp-ingest-token \
+      && cat > "$f.new" && test -s "$f.new" && mv -f "$f.new" "$f"'
+```
+
+(`scripts/mint-pat.sh <owner-email> claudebox-ingest --to-file PATH
+--scope events:read --scope events:ingest` does the same into a local file
+when you run it from a checkout that has the stack's `.env`.) The
+`test -s` keeps a failed mint from replacing a working token with an empty
+file.
+
+Check it from the box (expect `200`; `401` means a wrong or revoked token):
+
+```bash
+f=~/.config/kulturni-prehled/kp-ingest-token
+printf 'Authorization: Bearer %s\n' "$(cat "$f")" \
+  | curl -sS -o /dev/null -w '%{http_code}\n' -A 'kp-skill/1.0' -H @- \
+    "$KP_API_BASE/v1/events?limit=1"
+```
+
+The restricted runs (weekly, season planning) cannot read the file: it is
+in `denied-tools.txt`, like `kp-token`. To revoke it, delete its row
+(`name = 'claudebox-ingest'`) from `auth_personal_tokens` on the VM and mint
+a fresh one.
 
 ## The boundary
 

@@ -184,21 +184,47 @@ email.
 
 ```bash
 KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.example.com}"
+KP_INGEST_TOKEN_FILE=~/.config/kulturni-prehled/kp-ingest-token
 KP_TOKEN="$(op item get 'Kulturni Prehled API Token' --fields label=credential --reveal 2>/dev/null)"
 if [ -z "$KP_TOKEN" ]; then
   echo "no PAT in 1Password — falling back to .env"
   set -a; . ~/Documents/Dev/kulturniprehled/.env 2>/dev/null; set +a
   KP_TOKEN="${KP_API_TOKEN:-}"
 fi
-[ -n "$KP_TOKEN" ] || { echo "no Kulturní Přehled token available, run scripts/mint-pat.sh first"; exit 1; }
+if [ -z "$KP_TOKEN" ] && [ -r "$KP_INGEST_TOKEN_FILE" ]; then
+  # The claudebox: no 1Password session, but a scoped events:ingest token.
+  echo "no PAT in 1Password or .env — using $KP_INGEST_TOKEN_FILE"
+  KP_TOKEN="$(tr -d '[:space:]' < "$KP_INGEST_TOKEN_FILE")"
+fi
+[ -n "$KP_TOKEN" ] || {
+  echo "no Kulturní Přehled token: 1Password item 'Kulturni Prehled API Token' is unreadable" \
+    "(op signed in?), KP_API_TOKEN is not set in ~/Documents/Dev/kulturniprehled/.env," \
+    "and $KP_INGEST_TOKEN_FILE does not exist. Mint one with scripts/mint-pat.sh" \
+    "(on the claudebox: infra/claudebox/README.md, 'Ingest PAT')."
+  exit 1
+}
 ```
 
-If neither source has a token, mint one and store it:
+The three sources, in order:
+
+1. **1Password** — the unrestricted desktop token (MacBook, desktop).
+2. **`KP_API_TOKEN` in the repo's `.env`** — the dev stack.
+3. **`~/.config/kulturni-prehled/kp-ingest-token`** (0600) — the claudebox,
+   where `op` is not signed in. It is scoped to `events:read events:ingest`:
+   enough for every API call in this skill, and nothing else (no deletes, no
+   ticket downloads, no season planner). A 403 `missing required scope`
+   means a call outside that set was added here — extend the scope in
+   `apps/api/src/kp_api/domain/scopes.py` deliberately rather than
+   falling back to an unrestricted token.
+
+If no source has a token, mint one. On a desktop, straight into
+1Password (the script never prints the token):
 
 ```bash
-PAT=$(~/Documents/Dev/kulturniprehled/scripts/mint-pat.sh petr@example.com 'desktop-skill')
-op item edit 'Kulturni Prehled API Token' "credential=$PAT"
+~/Documents/Dev/kulturniprehled/scripts/mint-pat.sh petr@example.com 'desktop-skill'
 ```
+
+On the claudebox, follow `infra/claudebox/README.md` ("Ingest PAT").
 
 **Cloudflare WAF gotcha.** The default `curl` user-agent is sometimes
 blocked with a 403 (error code 1010). Pass `-A 'kp-skill/1.0'` (or any

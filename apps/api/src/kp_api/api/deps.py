@@ -15,7 +15,13 @@ from kp_api.adapters.db import get_session
 from kp_api.config import Settings, get_settings
 from kp_api.domain.enums import UserRole
 from kp_api.domain.models import User, WorkspaceMember
-from kp_api.domain.scopes import SCOPE_SEASON_READ, SCOPE_SEASON_WRITE, parse_scopes
+from kp_api.domain.scopes import (
+    ALL_SCOPES,
+    SCOPE_EVENTS_INGEST,
+    SCOPE_SEASON_READ,
+    SCOPE_SEASON_WRITE,
+    parse_scopes,
+)
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -127,16 +133,37 @@ async def get_current_user(ctx: AuthContextDep) -> User:
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def require_scope(scope: str) -> Callable[[AuthContext], Awaitable[User]]:
+def require_scope(*scopes: str) -> Callable[[AuthContext], Awaitable[User]]:
     """Build a dependency that admits unrestricted credentials and scoped
-    tokens holding `scope`, and rejects everything else with 403."""
+    tokens holding **any** of `scopes`, and rejects everything else with 403.
+
+    Several scopes are alternatives, not a conjunction: an endpoint shared by
+    two automations (the events list, read by the weekly routine's
+    `events:read` token and by the ticket-ingest `events:ingest` token)
+    names both, and a token needs only one of them."""
+
+    if not scopes:
+        raise ValueError("require_scope needs at least one scope")
+    unknown = set(scopes) - ALL_SCOPES
+    if unknown:
+        # A typo here would silently lock every scoped token out of the
+        # endpoint; fail at import time instead.
+        raise ValueError(f"unknown scope(s): {', '.join(sorted(unknown))}")
+    accepted = frozenset(scopes)
+    required = " or ".join(scopes)
 
     async def _dep(ctx: AuthContextDep) -> User:
-        if ctx.scopes is not None and scope not in ctx.scopes:
+        if ctx.scopes is not None and accepted.isdisjoint(ctx.scopes):
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN,
-                f"missing required scope: {scope}",
+                f"missing required scope: {required}",
             )
         return ctx.user
 
     return _dep
+
+
+# Principal for the endpoints the ticket-ingest flow calls (events, tickets
+# and costs routers). Shared here because it spans three routers; an endpoint
+# that also serves another automation builds its own `require_scope(...)`.
+IngestUser = Annotated[User, Depends(require_scope(SCOPE_EVENTS_INGEST))]

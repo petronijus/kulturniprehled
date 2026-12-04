@@ -195,9 +195,27 @@ PATs are minted **server-side via the CLI**, not by any HTTP endpoint
 # on stdout, shell history, or another process's argv.
 ```
 
-PATs do not expire. Revoke by deleting the matching row from
-`auth_personal_tokens` (or rotating to a fresh token and removing the
-old `1Password` value).
+A PAT is unrestricted (it acts as the full user) unless it is minted with
+one or more `--scope` flags; a scoped PAT is default-denied and reaches only
+the endpoints that declare one of its scopes. The scopes, and what a leak of
+each can do, are documented in `apps/api/src/kp_api/domain/scopes.py`. The
+ticket-ingest token used on the claudebox, for example:
+
+```bash
+./scripts/mint-pat.sh petr@example.com 'claudebox-ingest' \
+  --to-file ~/kp-ingest-token --scope events:read --scope events:ingest
+```
+
+| Scope | Reaches |
+|---|---|
+| `events:read` | `GET /v1/events` |
+| `events:ingest` | the ticket-parser skill's calls: `GET`/`POST /v1/events`, `GET`/`PATCH /v1/events/{id}`, `POST /v1/events/{id}/images/upload-url`, `POST /v1/tickets/upload-url`, `POST /v1/tickets`, `GET /v1/events/{id}/tickets`, `POST /v1/events/{id}/costs`, `POST /v1/events/{id}/notifications` |
+| `season:read` / `season:write` | the season-planner surface (`/v1/season/...`) |
+| `digest:read` / `digest:send` / `feedback:sign` | `GET /v1/digest/context` / `POST /v1/digest/send` / `POST /v1/feedback/sign` (the weekly digest routine) |
+
+PATs do not expire unless minted with `--expires-days N`. Revoke by
+deleting the matching row from `auth_personal_tokens` (or rotating to a
+fresh token and removing the old `1Password` value).
 
 ## Sync
 

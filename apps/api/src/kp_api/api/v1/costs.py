@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kp_api.api.deps import CurrentUser, SessionDep
+from kp_api.api.deps import CurrentUser, IngestUser, SessionDep
 from kp_api.domain.enums import ChangeOp
 from kp_api.domain.models import Cost, Event, User, Workspace, WorkspaceMember
 from kp_api.domain.schemas import (
@@ -84,7 +84,7 @@ async def create_cost(
     event_id: UUID,
     body: CostCreate,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
 ) -> CostResponse:
     workspace = await _user_workspace(session, user)
     event = await _event_in_workspace(session, workspace, event_id)

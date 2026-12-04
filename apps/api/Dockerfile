@@ -23,11 +23,21 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential libpq-dev curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml README.md alembic.ini ./
+# Install exactly what uv.lock pins — the set `just ci` tests. A plain
+# `pip install -e .` resolved the newest releases at build time instead, and on
+# 2026-12-04 pulled FastAPI 0.165.1 (lock: 0.142.0), whose telemetry middleware
+# failed every request with a 500.
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/usr/local \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_NO_CACHE=1
+
+COPY pyproject.toml uv.lock README.md alembic.ini ./
 COPY src ./src
 COPY alembic ./alembic
 
-RUN pip install -e .
+RUN uv sync --frozen --no-dev
 
 COPY --from=webbuild /web/dist ./web/dist
 

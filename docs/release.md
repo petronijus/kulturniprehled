@@ -111,6 +111,19 @@ ssh petronijus@192.0.2.101 'cd /opt/kp \
   && KP_API_TAG=<tag> ./infra/deploy/upgrade.sh'
 ```
 
+`build-push.sh` installs dependencies from `apps/api/uv.lock` (the image runs
+`uv sync --frozen`, so it holds exactly the versions `just ci` tested) and runs
+`scripts/smoke-api-image.sh` before pushing: the image must start against a
+throwaway Postgres + MinIO, answer `/healthz` and refuse an unauthenticated
+`/v1/events` with 401, or nothing is pushed. (2026-12-04: an image built with
+`pip install -e .` resolved FastAPI 0.165.1 instead of the locked 0.142.0 and
+answered every request with a 500; prod was rolled back to the previous tag.)
+
+**Rollback**: set the previous tag in `/opt/kp/.env` and recreate the API —
+`sed -i "s/^KP_API_TAG=.*/KP_API_TAG=<previous>/" .env && docker compose -f
+infra/docker-compose.yml --env-file .env up -d api` (`docker images
+ghcr.io/petronijus/kulturniprehled-api` on the VM lists the tags it has).
+
 `KP_API_TAG` stays pinned in `/opt/kp/.env` (infra/deploy/README.md): any
 later `docker compose up` re-creates the API from that tag, so the pin moves
 with every deploy. The VM checkout pulls over HTTPS (the repo is public) so

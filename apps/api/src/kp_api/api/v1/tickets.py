@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kp_api.adapters.storage import minio as storage
-from kp_api.api.deps import CurrentUser, SessionDep
+from kp_api.api.deps import CurrentUser, IngestUser, SessionDep
 from kp_api.domain.enums import ChangeOp
 from kp_api.domain.models import Event, Ticket, User, Workspace, WorkspaceMember
 from kp_api.domain.schemas import (
@@ -101,7 +101,7 @@ async def _ticket_in_workspace(
 async def upload_url(
     body: TicketUploadUrlRequest,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
 ) -> TicketUploadUrlResponse:
     workspace = await _user_workspace(session, user)
     await _event_in_workspace(session, workspace, body.event_id)
@@ -117,7 +117,7 @@ async def upload_url(
 async def register_ticket(
     body: TicketCreate,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
     background: BackgroundTasks,
 ) -> TicketResponse:
     workspace = await _user_workspace(session, user)
@@ -190,7 +190,7 @@ async def delete_ticket(
 async def list_event_tickets(
     event_id: UUID,
     session: SessionDep,
-    user: CurrentUser,
+    user: IngestUser,
     include_deleted: Annotated[bool, "query"] = False,
 ) -> TicketListResponse:
     workspace = await _user_workspace(session, user)

@@ -37,13 +37,14 @@ ln -sfn \
 - Docker + Docker Compose
 - The KP backend running locally (`docker compose --env-file .env -f infra/docker-compose.yml up -d`)
 - 1Password CLI signed in (`op-cache` helper available)
-- One-time setup: mint a Personal Access Token, store in 1Password
-  - `./scripts/mint-pat.sh petr@example.com 'desktop-skill'`
-  - The script prints the JWT to stdout. Pipe into 1Password:
-    ```bash
-    PAT=$(./scripts/mint-pat.sh petr@example.com 'desktop-skill')
-    op item edit 'Kulturni Prehled API Token' "credential=$PAT"
-    ```
+- One-time setup: mint a Personal Access Token
+  - `./scripts/mint-pat.sh petr@example.com 'desktop-skill'` writes an
+    unrestricted token straight into the 1Password item
+    "Kulturni Prehled API Token" (it never prints the token).
+  - On the claudebox, where `op` is not signed in, the skill reads a scoped
+    `events:read events:ingest` token from
+    `~/.config/kulturni-prehled/kp-ingest-token` instead — see
+    `infra/claudebox/README.md` ("Ingest PAT").
 - One-time Spotify Web API setup (for the concert-playlist step):
   1. Create an app at <https://developer.spotify.com/dashboard> —
      name `Kulturni Prehled`, redirect URI `http://127.0.0.1:8888/callback`.

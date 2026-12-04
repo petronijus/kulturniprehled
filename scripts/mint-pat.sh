@@ -13,6 +13,14 @@ set -eu
 #         → 1Password item "Kulturni Prehled API Token", field "credential"
 #     ./scripts/mint-pat.sh <email> <token-name> --to-op-item 'Custom Name'
 #     ./scripts/mint-pat.sh <email> <token-name> --to-file ~/secrets/kp-pat
+#     ./scripts/mint-pat.sh <email> <token-name> --to-file ~/kp-ingest-token \
+#         --scope events:read --scope events:ingest
+#
+# Without `--scope` the token is unrestricted (acts as the full user). Each
+# `--scope` (repeatable) restricts it to that capability; the known scopes and
+# what a leak of each can do are listed in apps/api/src/kp_api/domain/scopes.py
+# (the CLI rejects unknown ones). `--expires-days N` makes it expire N days
+# from now.
 #
 # Why no "print to stdout" mode? Anything the script writes to stdout can
 # be captured by surrounding tools (a curious pager, a Claude Code Bash
@@ -20,7 +28,8 @@ set -eu
 # intend. Forcing a typed sink removes that footgun.
 
 usage() {
-    echo "usage: $0 <email> <token-name> [--to-op-item NAME | --to-file PATH]" >&2
+    echo "usage: $0 <email> <token-name> [--to-op-item NAME | --to-file PATH]" \
+        "[--scope SCOPE]... [--expires-days N]" >&2
     exit 2
 }
 
@@ -34,17 +43,39 @@ OP_ITEM="Kulturni Prehled API Token"
 FILE_PATH=""
 SINK="op"
 
-while [ "$#" -gt 0 ]; do
+EXPIRES_DAYS=""
+
+# Walk the original options once; every `--scope X` is re-appended to the
+# positional parameters, so once the original ones are shifted away "$@" holds
+# exactly the `--scope` arguments for the CLI, with no word splitting.
+REMAINING=$#
+while [ "$REMAINING" -gt 0 ]; do
     case "$1" in
         --to-op-item)
-            OP_ITEM="${2:?missing 1Password item name}"
+            [ "$REMAINING" -ge 2 ] || { echo "missing 1Password item name" >&2; usage; }
+            OP_ITEM="$2"
             SINK="op"
             shift 2
+            REMAINING=$((REMAINING - 2))
             ;;
         --to-file)
-            FILE_PATH="${2:?missing file path}"
+            [ "$REMAINING" -ge 2 ] || { echo "missing file path" >&2; usage; }
+            FILE_PATH="$2"
             SINK="file"
             shift 2
+            REMAINING=$((REMAINING - 2))
+            ;;
+        --scope)
+            [ "$REMAINING" -ge 2 ] || { echo "missing scope" >&2; usage; }
+            set -- "$@" --scope "$2"
+            shift 2
+            REMAINING=$((REMAINING - 2))
+            ;;
+        --expires-days)
+            [ "$REMAINING" -ge 2 ] || { echo "missing day count" >&2; usage; }
+            EXPIRES_DAYS="$2"
+            shift 2
+            REMAINING=$((REMAINING - 2))
             ;;
         *)
             echo "unknown argument: $1" >&2
@@ -52,6 +83,10 @@ while [ "$#" -gt 0 ]; do
             ;;
     esac
 done
+
+if [ -n "$EXPIRES_DAYS" ]; then
+    set -- "$@" --expires-days "$EXPIRES_DAYS"
+fi
 
 COMPOSE_FILE="${COMPOSE_FILE:-infra/docker-compose.yml}"
 ENV_FILE="${ENV_FILE:-.env}"
@@ -71,7 +106,7 @@ case "$SINK" in
         # only on some platforms; the portable approach is to pass via env
         # variable, scoped to a subshell that wipes immediately.
         docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T api \
-            python -m kp_api.cli mint-pat --email "$EMAIL" --name "$NAME" --quiet \
+            python -m kp_api.cli mint-pat --email "$EMAIL" --name "$NAME" --quiet "$@" \
             > "$TMP_FIFO" &
         WRITER_PID=$!
 
@@ -97,11 +132,17 @@ case "$SINK" in
             *)  FILE_PATH="$PWD/$FILE_PATH";;
         esac
         umask 077
-        : > "$FILE_PATH"
+        # Mint into a sibling temp file and move it into place only on
+        # success, so a rejected request (an unknown scope, a missing user)
+        # never truncates a working token file that is being rotated.
+        TMP_FILE="$(mktemp "$FILE_PATH.XXXXXX")"
+        trap 'rm -f "$TMP_FILE"' EXIT
         docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T api \
-            python -m kp_api.cli mint-pat --email "$EMAIL" --name "$NAME" --quiet \
-            > "$FILE_PATH"
-        chmod 600 "$FILE_PATH"
+            python -m kp_api.cli mint-pat --email "$EMAIL" --name "$NAME" --quiet "$@" \
+            > "$TMP_FILE"
+        chmod 600 "$TMP_FILE"
+        mv -f "$TMP_FILE" "$FILE_PATH"
+        trap - EXIT
         echo "PAT written to $FILE_PATH (mode 0600)." >&2
         ;;
 esac

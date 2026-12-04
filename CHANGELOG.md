@@ -8,6 +8,16 @@ drives the `vX.Y.Z` tags; per-release detail is on the
 
 ## [Unreleased]
 
+### Added
+- **`events:ingest` PAT scope.** A token scoped to `events:read
+  events:ingest` can run the whole ticket-ingest flow (create and update
+  the event, upload images and tickets, add costs, notify) and nothing
+  else, so a headless Claude session on the claudebox can add a bought
+  ticket without an unrestricted token. The ticket-parser skill falls back
+  to `~/.config/kulturni-prehled/kp-ingest-token` when 1Password is not
+  available, and `scripts/mint-pat.sh` takes `--scope` and
+  `--expires-days`.
+
 ### Changed
 - **One code per ticket.** When a ticket carries both a QR code and a
   barcode, only the QR code is shown (server-side; no app update needed).

@@ -121,25 +121,26 @@ detail page lookup failed, leave `program: []` and surface
 
 ```bash
 KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.example.com}"
-KP_TOKEN="$(op item get 'Kulturni Prehled API Token' --fields label=credential --reveal 2>/dev/null)"
-if [ -z "$KP_TOKEN" ]; then
-  set -a; . ~/Documents/Dev/kulturniprehled/.env 2>/dev/null; set +a
-  KP_TOKEN="${KP_API_TOKEN:-}"
-fi
-[ -n "$KP_TOKEN" ] || { echo "no Kulturní Přehled token available"; exit 1; }
+# $KP_TOKEN from the caller, else 1Password, else .env, else the claudebox's scoped token
+KP_TOKEN="$(~/Documents/Dev/kulturniprehled/skills/lib/kp-token.sh)" || exit 1
 ```
 
 **Cloudflare WAF gotcha** — every `curl` to `$KP_API_BASE` must pass
 `-A 'kp-skill/1.0'` (default curl UA returns 403 error 1010).
 
-### 2. Resolve Discogs API key (optional)
+### 2. Discogs access (optional)
+
+Discogs goes through `discogs-api` (ai-config `scripts/discogs-api`, linked
+into `~/.local/bin`): it reads the 1Password item `Discogs API key` (vault
+Agents) on the desktop and the MacBook, and goes through credproxy on the
+claudebox, which allows collection reads only. No token reaches this shell.
 
 ```bash
-DISCOGS_TOKEN="$(op item get 'Discogs API key' --fields label=credential --reveal 2>/dev/null || true)"
+command -v discogs-api >/dev/null || MISSING_DISCOGS=1
 ```
 
-Empty token is **not fatal** — the Discogs step (4b) skips itself and
-the ranking runs with Spotify + preferences only. Record
+A missing helper or a failing call is **not fatal** — the Discogs step (4b)
+skips itself and the ranking runs with Spotify + preferences only. Record
 `MISSING_DISCOGS=1` and surface it in the output JSON's
 `missing_sources`.
 
@@ -193,22 +194,23 @@ the connector distinguishes horizon, tag each entry `long_term` vs
 and a one-off recent play as a lighter freshness nudge. If every query
 returns nothing, set `MISSING_SPOTIFY=1`.
 
-#### 4b. Discogs (if token present)
+#### 4b. Discogs (unless `MISSING_DISCOGS`)
 
 **If the caller already handed you a Discogs taste map, use it and skip
 this fetch.** The `kulturni-prehled` aggregator (and the cloud routine)
 gets the collection server-side from `GET /v1/digest/context` → `discogs`
 (`{artists[], releases[]}`) and passes it in as `$DISCOGS_TASTE`. Only
 fall back to the direct `api.discogs.com` pagination below when running
-**standalone** with a local `op` Discogs token and no caller-supplied
-map — the cloud environment can't reach `api.discogs.com` at all.
+**standalone** with no caller-supplied map — the cloud environment can't
+reach `api.discogs.com` at all, and neither can the claudebox's sandboxed
+runs (they get the map from the digest context too).
 
 ```bash
 ARTISTS=""
 PAGE=1
 while :; do
-  RESP=$(curl -sS -H "Authorization: Discogs token=$DISCOGS_TOKEN" -A 'kp-skill/1.0' \
-    "https://api.discogs.com/users/$DISCOGS_USERNAME/collection/folders/0/releases?per_page=100&page=$PAGE")
+  RESP=$(DISCOGS_USER_AGENT='kp-skill/1.0' discogs-api -q per_page=100 -q "page=$PAGE" \
+    "/users/$DISCOGS_USERNAME/collection/folders/0/releases") || { MISSING_DISCOGS=1; break; }
   COUNT=$(printf '%s' "$RESP" | jq '.releases | length')
   [ "$COUNT" -eq 0 ] && break
   PAGE_ARTISTS=$(printf '%s' "$RESP" | jq -r '.releases[].basic_information.artists[].name' \

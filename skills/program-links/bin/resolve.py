@@ -18,6 +18,10 @@ import time
 import unicodedata
 import urllib.parse
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+from spotify_web import Spotify
 
 SD = os.environ.get("KP_SEASON_DIR") or sys.exit("set KP_SEASON_DIR to the season scratch dir")
 NON = re.compile(r"[^a-z0-9]+")
@@ -291,11 +295,11 @@ def variants(author: str, work: str) -> list[str]:
     return out
 
 
-def api(url: str, token: str) -> dict:
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+def api(url: str, spotify: Spotify) -> dict:
+    req = spotify.request(url)
     for _attempt in range(4):
         try:
-            return json.loads(urllib.request.urlopen(req, timeout=30).read())
+            return json.loads(spotify.open(req, timeout=30).read())
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 time.sleep(int(e.headers.get("Retry-After", "2")) + 1)
@@ -393,7 +397,7 @@ def retry() -> int:
     checks, because a confident guess is not a recording.
     """
 
-    token = os.environ["SP_TOKEN"]
+    spotify = Spotify.from_env()
     unsure = load("unsure.json")
     supplied = load("retry_titles.json")
     if isinstance(supplied, dict):
@@ -417,7 +421,7 @@ def retry() -> int:
             url = "https://api.spotify.com/v1/search?" + urllib.parse.urlencode(
                 {"q": q, "type": "album", "limit": 5, "market": "CZ"}
             )
-            for alb in api(url, token).get("albums", {}).get("items", []):
+            for alb in api(url, spotify).get("albums", {}).get("items", []):
                 sc = score(alb, p["author"], p["work"], hint=title)
                 if best is None or sc > best[0]:
                     best = (sc, alb, q)
@@ -449,7 +453,7 @@ def retry() -> int:
 
 
 def main() -> int:
-    token = os.environ["SP_TOKEN"]
+    spotify = Spotify.from_env()
     pieces = load("pieces.json")
     resolved, unsure = [], []
     for n, p in enumerate(pieces, 1):
@@ -466,7 +470,7 @@ def main() -> int:
             url = "https://api.spotify.com/v1/search?" + urllib.parse.urlencode(
                 {"q": q, "type": "album", "limit": 5, "market": "CZ"}
             )
-            for alb in api(url, token).get("albums", {}).get("items", []):
+            for alb in api(url, spotify).get("albums", {}).get("items", []):
                 sc = score(alb, p["author"], p["work"])
                 if best is None or sc > best[0]:
                     best = (sc, alb, q)

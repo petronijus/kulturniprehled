@@ -40,7 +40,8 @@ its name — no aggregator changes needed.
 
 ```bash
 KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.example.com}"
-KP_TOKEN="$(op item get 'Kulturni Prehled API Token' --fields label=credential --reveal 2>/dev/null)"
+# $KP_TOKEN from the caller, else 1Password, else .env, else the claudebox's scoped token
+KP_TOKEN="$(~/Documents/Dev/kulturniprehled/skills/lib/kp-token.sh)" || exit 1
 WEEK=$(date +%V)
 DIGEST_DIR=/tmp/kp-digest-CW${WEEK}
 rm -rf "$DIGEST_DIR" && mkdir -p "$DIGEST_DIR"

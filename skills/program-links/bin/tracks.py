@@ -17,6 +17,10 @@ import sys
 import time
 import unicodedata
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+from spotify_web import Spotify
 
 SD = os.environ.get("KP_SEASON_DIR") or sys.exit("set KP_SEASON_DIR to the season scratch dir")
 NON = re.compile(r"[^a-z0-9]+")
@@ -47,11 +51,11 @@ TEMPO = re.compile(
 )
 
 
-def api(url, token):
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+def api(url, spotify):
+    req = spotify.request(url)
     for _ in range(4):
         try:
-            return json.loads(urllib.request.urlopen(req, timeout=30).read())
+            return json.loads(spotify.open(req, timeout=30).read())
         except urllib.error.HTTPError as e:
             if e.code == 429:
                 time.sleep(int(e.headers.get("Retry-After", "2")) + 1)
@@ -85,12 +89,12 @@ def work_tokens(work):
 
 
 def main():
-    token = os.environ["SP_TOKEN"]
+    spotify = Spotify.from_env()
     picks = load("resolved.json")
     out = []
     for n, p in enumerate(picks, 1):
         tracks = api(
-            f"https://api.spotify.com/v1/albums/{p['_album_id']}/tracks?limit=50&market=CZ", token
+            f"https://api.spotify.com/v1/albums/{p['_album_id']}/tracks?limit=50&market=CZ", spotify
         ).get("items", [])
         toks = work_tokens(p["work"])
         named = [t for t in tracks if any(tok in fold(t["name"]) for tok in toks)]

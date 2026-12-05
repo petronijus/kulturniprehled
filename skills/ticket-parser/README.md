@@ -58,9 +58,13 @@ ln -sfn \
        -d grant_type=authorization_code -d code="$CODE" \
        -d redirect_uri=http://127.0.0.1:8888/callback | jq -r .refresh_token
      ```
-  4. Store all three in 1Password item `Spotify API key` (pre-existing
-     item in the `API` vault) with fields `client ID`, `client secret`,
-     `refresh_token`. Done 2026-06-03; the refresh token is live.
+  4. Store all three in 1Password item `Spotify API key` (vault `Agents`
+     since 2026-12-04, moved from `API` so credproxy can read it) with
+     fields `client ID`, `client secret`, `refresh_token`. Done 2026-06-03;
+     the refresh token is live. The skill calls Spotify only through
+     `spotify-api` (ai-config `scripts/spotify-api`, linked into
+     `~/.local/bin`): 1Password on the desktop/MacBook, credproxy on the
+     claudebox.
      Gotcha for non-interactive shells: `op item edit` silently expects
      an item-JSON template on stdin (it hangs on an open pipe and
      ignores assignment args) — pipe `op item get --format json`-derived
@@ -68,10 +72,12 @@ ln -sfn \
 
 ## How it authenticates
 
-The skill resolves the bearer token in this order:
+The skill resolves the bearer token with `skills/lib/kp-token.sh --ingest`,
+in this order:
 
-1. `op-cache 'Kulturni Prehled API Token' credential` (recommended)
+1. 1Password item `Kulturni Prehled API Token` (recommended)
 2. `KP_API_TOKEN` from the repo `.env`
+3. the claudebox's scoped `~/.config/kulturni-prehled/kp-ingest-token`
 
 The token is a long-lived JWT (`type=pat`) signed by the API and tracked
 in the `personal_access_tokens` table for revocation. Revoke a leaked

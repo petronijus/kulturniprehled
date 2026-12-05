@@ -184,33 +184,15 @@ email.
 
 ```bash
 KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.example.com}"
-KP_INGEST_TOKEN_FILE=~/.config/kulturni-prehled/kp-ingest-token
-KP_TOKEN="$(op item get 'Kulturni Prehled API Token' --fields label=credential --reveal 2>/dev/null)"
-if [ -z "$KP_TOKEN" ]; then
-  echo "no PAT in 1Password — falling back to .env"
-  set -a; . ~/Documents/Dev/kulturniprehled/.env 2>/dev/null; set +a
-  KP_TOKEN="${KP_API_TOKEN:-}"
-fi
-if [ -z "$KP_TOKEN" ] && [ -r "$KP_INGEST_TOKEN_FILE" ]; then
-  # The claudebox: no 1Password session, but a scoped events:ingest token.
-  echo "no PAT in 1Password or .env — using $KP_INGEST_TOKEN_FILE"
-  KP_TOKEN="$(tr -d '[:space:]' < "$KP_INGEST_TOKEN_FILE")"
-fi
-[ -n "$KP_TOKEN" ] || {
-  echo "no Kulturní Přehled token: 1Password item 'Kulturni Prehled API Token' is unreadable" \
-    "(op signed in?), KP_API_TOKEN is not set in ~/Documents/Dev/kulturniprehled/.env," \
-    "and $KP_INGEST_TOKEN_FILE does not exist. Mint one with scripts/mint-pat.sh" \
-    "(on the claudebox: infra/claudebox/README.md, 'Ingest PAT')."
-  exit 1
-}
+KP_TOKEN="$(~/Documents/Dev/kulturniprehled/skills/lib/kp-token.sh --ingest)" || exit 1
 ```
 
-The three sources, in order:
+`skills/lib/kp-token.sh` tries, in order (its header has the details):
 
 1. **1Password** — the unrestricted desktop token (MacBook, desktop).
 2. **`KP_API_TOKEN` in the repo's `.env`** — the dev stack.
-3. **`~/.config/kulturni-prehled/kp-ingest-token`** (0600) — the claudebox,
-   where `op` is not signed in. It is scoped to `events:read events:ingest`:
+3. **`~/.config/kulturni-prehled/kp-ingest-token`** (0600, `--ingest`) — the
+   claudebox, which has no 1Password on purpose. It is scoped to `events:read events:ingest`:
    enough for every API call in this skill, and nothing else (no deletes, no
    ticket downloads, no season planner). A 403 `missing required scope`
    means a call outside that set was added here — extend the scope in
@@ -453,20 +435,23 @@ entirely — don't post a zero cost; it just clutters the Stats list.
 ### 8.5. Build / update the Spotify playlist (concerts only)
 
 Skip unless `EVENT_CATEGORY == concert`. **Non-fatal**: if any Spotify
-call fails (missing 1Password item, expired refresh token, search misses),
+call fails (`spotify-api` exits non-zero and says why: unreadable 1Password
+item, revoked refresh token, a call credproxy does not allow, search misses),
 log `WARN: spotify step failed — <reason>`, set `PLAYLIST_URL=""` and
 continue with step 9 — never abort the ingest over the playlist.
 
-#### a. Access token
+#### a. Spotify access
+
+Every Spotify call goes through `spotify-api` (ai-config `scripts/spotify-api`,
+linked into `~/.local/bin`): on the desktop and the MacBook it reads the
+1Password item `Spotify API key` (vault Agents) and exchanges its refresh token
+itself; on the claudebox it sends the request through credproxy, which holds
+the item and allows exactly the calls of this step. No token ever reaches this
+shell. Check it once:
 
 ```bash
-SP_CLIENT_ID=$(op item get 'Spotify API key' --fields 'label=client ID' --reveal)
-SP_CLIENT_SECRET=$(op item get 'Spotify API key' --fields 'label=client secret' --reveal)
-SP_REFRESH=$(op item get 'Spotify API key' --fields label=refresh_token --reveal)
-SP_TOKEN=$(curl -sS -X POST https://accounts.spotify.com/api/token \
-  -u "$SP_CLIENT_ID:$SP_CLIENT_SECRET" \
-  -d grant_type=refresh_token -d refresh_token="$SP_REFRESH" | jq -r .access_token)
-[ -n "$SP_TOKEN" ] && [ "$SP_TOKEN" != "null" ] || { echo "WARN: spotify auth failed"; SP_TOKEN=""; }
+SP_USER=$(spotify-api GET /v1/me | jq -r .id) && [ -n "$SP_USER" ] && [ "$SP_USER" != null ] \
+  || { echo "WARN: spotify step failed — spotify-api GET /v1/me"; SP_USER=""; }
 ```
 
 #### b. Pick the tracks (LLM step — you, the skill runner, ARE the curator)
@@ -486,18 +471,15 @@ Search via the Web API (NOT the claude.ai Spotify MCP — that one cannot
 target playlists):
 
 ```bash
-# find the album carrying the work (URL-encode the query)
-curl -sS -H "Authorization: Bearer $SP_TOKEN" \
-  -G 'https://api.spotify.com/v1/search' \
-  --data-urlencode "q=Mahler Symphony No. 5 Bychkov Czech Philharmonic" \
-  --data-urlencode 'type=album' --data-urlencode 'limit=5'
+# find the album carrying the work (-q values are URL-encoded by the helper)
+spotify-api -q "q=Mahler Symphony No. 5 Bychkov Czech Philharmonic" \
+  -q type=album -q limit=5 GET /v1/search
 # then list its tracks and keep the ones belonging to the work
-curl -sS -H "Authorization: Bearer $SP_TOKEN" \
-  "https://api.spotify.com/v1/albums/$ALBUM_ID/tracks?limit=50"
+spotify-api -q limit=50 GET "/v1/albums/$ALBUM_ID/tracks"
 ```
 
 For the latest-album fallback: search `type=artist`, take the best name
-match, then `GET /v1/artists/$ARTIST_ID/albums?include_groups=album&limit=1`
+match, then `spotify-api -q include_groups=album -q limit=1 GET "/v1/artists/$ARTIST_ID/albums"`
 (results are newest-first) and add every track of that album.
 
 Collect the chosen track URIs (`spotify:track:...`) into `$TRACK_URIS_JSON`
@@ -523,31 +505,26 @@ PL_DESC=$(printf '%s | %s | kulturniprehled' "$PROGRAM_ONELINE" "$VENUE_SHORT" |
 if [ -n "$EXISTING_URL" ]; then
   PL_ID=${EXISTING_URL##*/}; PL_ID=${PL_ID%%\?*}
 else
-  SP_USER=$(curl -sS -H "Authorization: Bearer $SP_TOKEN" https://api.spotify.com/v1/me | jq -r .id)
-  PL_ID=$(curl -sS -X POST -H "Authorization: Bearer $SP_TOKEN" -H 'Content-Type: application/json' \
-    -d "$(jq -n --arg n "$PL_NAME" --arg d "$PL_DESC" '{name:$n, description:$d, public:true}')" \
-    "https://api.spotify.com/v1/users/$SP_USER/playlists" | jq -r .id)
+  PL_ID=$(spotify-api POST "/v1/users/$SP_USER/playlists" \
+    "$(jq -n --arg n "$PL_NAME" --arg d "$PL_DESC" '{name:$n, description:$d, public:true}')" | jq -r .id)
 fi
 PLAYLIST_URL="https://open.spotify.com/playlist/$PL_ID"
 
 # Always (re)assert name/desc/public — the create endpoint sometimes
 # ignores `public:true`, and re-runs refresh a stale name/description.
-curl -sS -X PUT -H "Authorization: Bearer $SP_TOKEN" -H 'Content-Type: application/json' \
-  -d "$(jq -n --arg n "$PL_NAME" --arg d "$PL_DESC" '{name:$n, description:$d, public:true}')" \
-  "https://api.spotify.com/v1/playlists/$PL_ID"
+spotify-api PUT "/v1/playlists/$PL_ID" \
+  "$(jq -n --arg n "$PL_NAME" --arg d "$PL_DESC" '{name:$n, description:$d, public:true}')"
 
 # Replace the full track list. PUT replaces with the first 100; each
 # additional 100-URI chunk is appended via POST (classical full-work
 # programs can exceed 100 tracks).
-curl -sS -X PUT -H "Authorization: Bearer $SP_TOKEN" -H 'Content-Type: application/json' \
-  -d "$(jq -n --argjson u "$TRACK_URIS_JSON" '{uris:($u[:100])}')" \
-  "https://api.spotify.com/v1/playlists/$PL_ID/tracks"
+spotify-api PUT "/v1/playlists/$PL_ID/tracks" \
+  "$(jq -n --argjson u "$TRACK_URIS_JSON" '{uris:($u[:100])}')"
 TOTAL=$(jq -n --argjson u "$TRACK_URIS_JSON" '$u | length')
 OFFSET=100
 while [ "$OFFSET" -lt "$TOTAL" ]; do
-  curl -sS -X POST -H "Authorization: Bearer $SP_TOKEN" -H 'Content-Type: application/json' \
-    -d "$(jq -n --argjson u "$TRACK_URIS_JSON" --argjson o "$OFFSET" '{uris:($u[$o:$o+100])}')" \
-    "https://api.spotify.com/v1/playlists/$PL_ID/tracks"
+  spotify-api POST "/v1/playlists/$PL_ID/tracks" \
+    "$(jq -n --argjson u "$TRACK_URIS_JSON" --argjson o "$OFFSET" '{uris:($u[$o:$o+100])}')"
   OFFSET=$((OFFSET + 100))
 done
 ```
@@ -564,9 +541,8 @@ src = Image.open("/tmp/cover_960.jpg")
 src.thumbnail((600, 600))
 src.convert("RGB").save("/tmp/pl_cover.jpg", "JPEG", quality=80, optimize=True)
 PY
-base64 < /tmp/pl_cover.jpg | tr -d '\n' | curl -sS -X PUT \
-  -H "Authorization: Bearer $SP_TOKEN" -H 'Content-Type: image/jpeg' \
-  --data-binary @- "https://api.spotify.com/v1/playlists/$PL_ID/images"
+base64 < /tmp/pl_cover.jpg | tr -d '\n' \
+  | spotify-api -t image/jpeg PUT "/v1/playlists/$PL_ID/images" @-
 ```
 
 #### e. PATCH the event with the playlist URL
@@ -616,7 +592,12 @@ available" every run:
 
   ```bash
   CALENDAR_ID=$(op item get 'Kulturni prehled shared calendar' \
-    --fields label=calendar_id --reveal)
+    --fields label=calendar_id --reveal 2>/dev/null || true)
+  # The claudebox has no 1Password: there the ID sits in a 0600 file
+  # (infra/claudebox/README.md, "Shared calendar ID").
+  [ -n "$CALENDAR_ID" ] || CALENDAR_ID=$(tr -d '[:space:]' \
+    < ~/.config/kulturni-prehled/calendar-id 2>/dev/null || true)
+  [ -n "$CALENDAR_ID" ] || echo "WARN: no shared calendar ID — skip step 10, say so"
   ```
 
   This repo is public and a Google calendar ID cannot be rotated: once it is

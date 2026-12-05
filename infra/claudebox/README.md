@@ -10,7 +10,7 @@ Two runs live here, and one token for ad-hoc sessions:
 | Run | Trigger | Playbook | Token |
 | --- | --- | --- | --- |
 | **Weekly novelty watcher** | `kulturni-prehled-weekly.timer`, Sat 11:00 Europe/Prague | `skills/kulturni-prehled/claudebox-routine.md` | scoped PAT from `~/.config/kulturni-prehled/kp-token` (0600) |
-| **Season planning** | manual `run-sezona.sh` (via `ssh -t`) | `skills/kulturni-sezona/SKILL.md` + inline substitutions | full PAT fetched from 1Password at launch (interactive) |
+| **Season planning** | manual `run-sezona.sh` (via `ssh -t`) | `skills/kulturni-sezona/SKILL.md` + inline substitutions | the same scoped PAT as the weekly run, `~/.config/kulturni-prehled/kp-token` (season, `events:read`, digest — every call the season skill makes) |
 | **Ticket ingest** | any Claude session on the box asked to add a bought ticket | `skills/ticket-parser/SKILL.md` | scoped PAT (`events:read events:ingest`) from `~/.config/kulturni-prehled/kp-ingest-token` (0600) — see [Ingest PAT](#ingest-pat) |
 
 ## One-time setup
@@ -133,6 +133,29 @@ The restricted runs (weekly, season planning) cannot read the file: it is
 in `denied-tools.txt`, like `kp-token`. To revoke it, delete its row
 (`name = 'claudebox-ingest'`) from `auth_personal_tokens` on the VM and mint
 a fresh one.
+
+## No 1Password on this box
+
+Since 2026-12-04 the claudebox has no 1Password sign-in and no service
+account, on purpose. Every skill finds what it needs another way:
+
+- **KP API**: `skills/lib/kp-token.sh` falls through to the scoped token
+  files above (`--ingest` for ticket-parser, otherwise `kp-token`).
+- **Spotify** (ticket-parser's playlist, program-links) and **Discogs**
+  (klasika-expert standalone): the `spotify-api` / `discogs-api` helpers
+  from ai-config and `skills/lib/spotify_web.py` go through credproxy,
+  which holds the 1Password items and allows only the calls these skills
+  make (credproxy `config/rules.yaml`). Nothing secret is on this box. The
+  sandboxed runs reach neither (no Spotify there; Discogs comes from the
+  digest context).
+- **Shared calendar ID** (ticket-parser step 10): not a credential, but kept
+  out of this public repo. On the box it is a 0600 file, placed once from a
+  machine with 1Password:
+
+  ```bash
+  op item get 'Kulturni prehled shared calendar' --account my --fields label=calendar_id --reveal \
+    | ssh claudebox 'umask 077; cat > ~/.config/kulturni-prehled/calendar-id'
+  ```
 
 ## The boundary
 

@@ -109,7 +109,8 @@ ensemble's own URL over an aggregator/festival URL as the key basis.
 
 ```bash
 KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.example.com}"
-KP_TOKEN="$(op item get 'Kulturni Prehled API Token' --fields label=credential --reveal)"
+# $KP_TOKEN from the caller, else 1Password, else .env, else the claudebox's scoped token
+KP_TOKEN="$(~/Documents/Dev/kulturniprehled/skills/lib/kp-token.sh)" || exit 1
 # Cloudflare WAF: every curl needs -A 'kp-skill/1.0'.
 
 SEASON_ID_LABEL=$(python3 -c "

@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Manual season-planning run on the claudebox (once per season, or to
-# refresh the pool + scenarios). Interactive on purpose: fetches the FULL
-# KP PAT from 1Password (the season orchestrator reads /v1/events history,
-# which the weekly scoped token deliberately cannot) — run via `ssh -t` so
-# `op` can prompt.
+# refresh the pool + scenarios). The claudebox has no 1Password on purpose
+# (2026-12-04), so the run uses the box's scoped PAT in
+# ~/.config/kulturni-prehled/kp-token (0600): season:read/write for the pool
+# and scenarios, events:read for the attended-history dedup, digest:read for
+# the context — every call the season skill and its experts make.
 #
 #   ssh -t petronijus@server-linux.home.arpa \
 #     '~/Documents/Dev/kulturniprehled/infra/claudebox/run-sezona.sh'
 #
 #   run-sezona.sh --rehearsal   # the same session and boundary, WITHOUT the
-#                               # KP token (nothing can be written to the API,
-#                               # no 1Password prompt) and with a short probe
+#                               # KP token (nothing can be written to the API)
+#                               # and with a short probe
 #                               # checklist instead of the season run
 set -euo pipefail
 REHEARSAL=""
@@ -46,14 +47,16 @@ require_claude_login
 export KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.bastla.com}"
 if [ -z "$REHEARSAL" ]; then
   RUN_STAGE="token"
-  KP_TOKEN="$(op item get 'Kulturni Prehled API Token' --account my --fields label=credential --reveal)"
-  [ -n "$KP_TOKEN" ] || fail "could not fetch the KP PAT from 1Password"
+  TOKEN_FILE="$CFG_DIR/kp-token"
+  [ -r "$TOKEN_FILE" ] || fail "$TOKEN_FILE missing (see infra/claudebox/README.md)"
+  KP_TOKEN="$(tr -d '[:space:]' <"$TOKEN_FILE")"
+  [ -n "$KP_TOKEN" ] || fail "$TOKEN_FILE is empty"
   export KP_TOKEN
 
   PROMPT="$(cat "$REPO/skills/kulturni-sezona/SKILL.md")
 
 Claudebox substitutions for this run: the KP token is already in
-\$KP_TOKEN (do not use op yourself, never print it). No Spotify and no
+\$KP_TOKEN (scoped: season, events:read, digest — never print it). No Spotify and no
 google-workspace MCP here — skip Spotify (missing_sources); blocked.json
 comes from GET /v1/season/calendar exactly as SKILL.md step 1 says
 (available:false → empty blocked set, note it in the report). Experts run via the Skill

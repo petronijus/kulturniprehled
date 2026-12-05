@@ -23,17 +23,24 @@ leads nowhere and nobody notices for months.
 
 ### Prerequisites
 
-- `op` signed in — 1Password item `Spotify API key` (fields: `client ID`,
-  `client secret`, `refresh_token`), same item `/kulturni-prehled-ingest`
-  uses for playlists.
-- A KP token with `season:write` (the local unrestricted PAT qualifies).
-- Local only: the cloud routine never runs this.
+- Spotify through `spotify-api` (ai-config `scripts/spotify-api`, linked
+  into `~/.local/bin`) and, in `bin/`, `skills/lib/spotify_web.py`: both
+  read the 1Password item `Spotify API key` (vault Agents; the same item
+  `/kulturni-prehled-ingest` uses for playlists) on the desktop and the
+  MacBook, and go through credproxy on the claudebox, which has no
+  1Password and holds no Spotify credential. No token ever reaches this
+  shell.
+- A KP token with `season:write`: `skills/lib/kp-token.sh` finds the
+  unrestricted PAT on the desktop and the scoped `kp-token` on the
+  claudebox.
+- Not in the cloud routine, nor in the claudebox's sandboxed season run
+  (no Spotify there); an interactive session on the claudebox can run it.
 
 ### 1. Read what needs resolving
 
 ```bash
 KP_API_BASE=${KP_API_BASE:-https://kulturniprehled.example.com}
-KP_TOKEN=$(op-cache "kulturni-prehled api-token" credential)
+KP_TOKEN="$(~/Documents/Dev/kulturniprehled/skills/lib/kp-token.sh)" || exit 1
 AUTH="Authorization: Bearer $KP_TOKEN"
 UA="kp-skill/1.0"                     # Cloudflare blocks the default UA
 
@@ -90,29 +97,23 @@ Report the count before searching (`N pieces to resolve, M already
 linked`). A season's first run is typically 150–400 pieces; later runs are
 a handful.
 
-### 3. Spotify token
+### 3. Spotify access
 
 ```bash
-SP_CLIENT_ID=$(op item get 'Spotify API key' --fields 'label=client ID' --reveal)
-SP_CLIENT_SECRET=$(op item get 'Spotify API key' --fields 'label=client secret' --reveal)
-SP_REFRESH=$(op item get 'Spotify API key' --fields label=refresh_token --reveal)
-SP_TOKEN=$(curl -sS -X POST https://accounts.spotify.com/api/token \
-  -u "$SP_CLIENT_ID:$SP_CLIENT_SECRET" \
-  -d grant_type=refresh_token -d refresh_token="$SP_REFRESH" | jq -r .access_token)
-[ -n "$SP_TOKEN" ] && [ "$SP_TOKEN" != "null" ] || { echo "spotify auth failed"; exit 1; }
+spotify-api GET /v1/me | jq -r .id >/dev/null || { echo "spotify-api failed"; exit 1; }
 ```
 
-Never echo any of these. `op item get` straight into the variable, nothing
-else — the tokens must not reach the transcript.
+`spotify-api` says why it failed (unreadable 1Password item, revoked refresh
+token, a call credproxy does not allow). There is no token to hold or pass:
+the helper and `bin/` fetch it themselves on the desktop, and on the
+claudebox the proxy attaches it.
 
 ### 4. Search — you are the curator
 
 For each piece (klasika / elektronika lanes):
 
 ```bash
-curl -sS -H "Authorization: Bearer $SP_TOKEN" -G 'https://api.spotify.com/v1/search' \
-  --data-urlencode "q=Antonín Dvořák Symfonie č. 9" \
-  --data-urlencode 'type=album' --data-urlencode 'limit=5'
+spotify-api -q "q=Antonín Dvořák Symfonie č. 9" -q type=album -q limit=5 GET /v1/search
 ```
 
 Czech titles are the scrape's language, Spotify's catalogue mostly is not.
@@ -152,8 +153,9 @@ resolved — a ▶ that plays one third of the line is worse than none.
 
 **`bin/resolve.py` + `bin/tracks.py` do the mechanical half.** `resolve.py`
 walks the piece list, tries the query forms below in order and scores every
-hit; `tracks.py` turns each accepted album into its movement list. Both take
-`SP_TOKEN` from the environment and write JSON next to the pool. They exist
+hit; `tracks.py` turns each accepted album into its movement list. Both reach
+Spotify through `skills/lib/spotify_web.py` (1Password on the desktop,
+credproxy on the claudebox) and write JSON next to the pool. They exist
 so a 280-piece pass is one run rather than 280 tool calls — but they only
 ever *propose*: read the sample they print and drop what is wrong before
 pushing. Four gates earned their place there the hard way (2026-09-13):
@@ -218,7 +220,7 @@ cat > "$SEASON_DIR/retry_titles.json" <<'JSON'
  {"author": "Leonard Bernstein", "work": "Symfonie č. 2 „Věk úzkosti“",
   "title": "Symphony No. 2 The Age of Anxiety"}]
 JSON
-SP_TOKEN="$SP_TOKEN" KP_SEASON_DIR="$SEASON_DIR" bin/resolve.py --retry
+KP_SEASON_DIR="$SEASON_DIR" bin/resolve.py --retry
 ```
 
 It searches again with your title, merges what passes into `resolved.json`
@@ -235,8 +237,7 @@ record holds. After picking the album, list its tracks and keep the ones
 belonging to the work, in order:
 
 ```bash
-curl -sS -H "Authorization: Bearer $SP_TOKEN" \
-  "https://api.spotify.com/v1/albums/$ALBUM_ID/tracks?limit=50" \
+spotify-api -q limit=50 GET "/v1/albums/$ALBUM_ID/tracks" \
   | jq -r '.items[] | "\(.track_number)\t\(.uri)\t\(.name)"'
 ```
 

@@ -52,12 +52,8 @@ Twin live, Autechre live, Boiler Room special, etc.).
 
 ```bash
 KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.example.com}"
-KP_TOKEN="$(op item get 'Kulturni Prehled API Token' --fields label=credential --reveal 2>/dev/null)"
-if [ -z "$KP_TOKEN" ]; then
-  set -a; . ~/Documents/Dev/kulturniprehled/.env 2>/dev/null; set +a
-  KP_TOKEN="${KP_API_TOKEN:-}"
-fi
-[ -n "$KP_TOKEN" ] || { echo "no KP token"; exit 1; }
+# $KP_TOKEN from the caller, else 1Password, else .env, else the claudebox's scoped token
+KP_TOKEN="$(~/Documents/Dev/kulturniprehled/skills/lib/kp-token.sh)" || exit 1
 ```
 
 **Cloudflare WAF gotcha** — every `curl` to `$KP_API_BASE` passes

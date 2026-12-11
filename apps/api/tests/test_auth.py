@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import warnings
+
+import jwt
+import jwt.warnings
 import pytest
 from httpx import AsyncClient
 
@@ -105,4 +109,28 @@ async def test_protected_endpoint_rejects_tampered_bearer(client: AsyncClient) -
     pair = await login_as(client, "petr@example.com")
     tampered = pair["access_token"] + "x"
     response = await client.get("/v1/events", headers=auth_header(tampered))
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("algorithm", "key"),
+    [
+        ("none", None),  # unsigned
+        ("HS512", "test-secret-test-secret-test-secret"),  # the right key, another algorithm
+        ("HS256", "an-attackers-secret-of-enough-length"),  # the right algorithm, another key
+    ],
+)
+async def test_protected_endpoint_rejects_forged_bearer(
+    client: AsyncClient, algorithm: str, key: str | None
+) -> None:
+    """Only HS256 with the server's key is accepted — the JWT library's job,
+    pinned here because python-jose and authlib both shipped bypasses of it."""
+    pair = await login_as(client, "petr@example.com")
+    claims = jwt.decode(pair["access_token"], options={"verify_signature": False})
+    with warnings.catch_warnings():
+        # A key too short for HS512 is part of what is being forged here.
+        warnings.simplefilter("ignore", jwt.warnings.InsecureKeyLengthWarning)
+        forged = jwt.encode(claims, key, algorithm=algorithm)
+    response = await client.get("/v1/events", headers=auth_header(forged))
     assert response.status_code == 401

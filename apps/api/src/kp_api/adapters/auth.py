@@ -16,8 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from jose import jwt
-from jose.exceptions import JWTError
+import jwt
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -75,7 +74,7 @@ def _encode(payload: dict[str, object], secret: str) -> str:
 def _decode(token: str, secret: str) -> dict[str, object]:
     try:
         return jwt.decode(token, secret, algorithms=[JWT_ALGORITHM])
-    except JWTError as exc:
+    except jwt.PyJWTError as exc:
         raise AuthError("invalid token") from exc
 
 

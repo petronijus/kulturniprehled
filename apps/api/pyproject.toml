@@ -19,13 +19,11 @@ dependencies = [
   "asyncpg>=0.31",
   "psycopg[binary]>=3.3",
   "alembic>=1.20",
-  "python-jose[cryptography]>=3.5",
-  "authlib>=1.8",
+  "pyjwt>=2.12",
   "httpx>=0.28",
   "anthropic>=1.9",
   "google-api-python-client>=2.200",
   "google-auth>=2.59",
-  "google-auth-oauthlib>=1.5",
   "minio>=7.2",
   # Shared-calendar ingest. `icalendar` parses the feed (VTIMEZONE, folded
   # lines, escaping); `recurring-ical-events` expands RRULE/EXDATE and
@@ -56,7 +54,6 @@ dev = [
   "httpx>=0.28",
   "ruff>=0.16",
   "mypy>=2.3",
-  "types-python-jose",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -94,7 +91,7 @@ mypy_path = "src"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["minio.*", "authlib.*", "recurring_ical_events.*", "pypdfium2.*"]
+module = ["minio.*", "recurring_ical_events.*", "pypdfium2.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

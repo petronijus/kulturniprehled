@@ -1,8 +1,38 @@
 # Deployment
 
-Two scripts and a short manual runbook. Everything self-hosted.
+Everything self-hosted. Two ways to run the same images:
 
-## First-time setup
+- **Petr's production** (since 2026-12-21): four OCI containers directly on Proxmox,
+  rolled out by Ústředna. Next section.
+- **One Docker host with Compose**: the scripts below, for anyone self-hosting this
+  repo. Production ran this way until 2026-12-21.
+
+## Production: OCI containers on Proxmox
+
+| Container | What | Image changes by |
+|---|---|---|
+| `kulturniprehled` | API and season planner, port 8000 | `just deploy` |
+| `kulturniprehled-db` | PostgreSQL 16, admits only the API | Ústředna's weekly run, within major version 16 |
+| `kulturniprehled-minio` | tickets and event images | a new pinned tag in Ústředna |
+| `kulturniprehled-caddy` | HTTPS for the planner at home | `just deploy caddy` |
+
+They are declared in the ustredna repo (`config/devices.yaml`, `proxmox.oci`):
+addresses, sizes, data paths, health checks. How an update works, how to go back and
+where the logs are: its service notes, "OCI containers on Proxmox".
+
+- **Deploy**: `just deploy` builds and pushes the image, installs the settings and has
+  Ústředna build a new container beside the running one. The old one stays stopped as the
+  rollback. The API migrates the database when it starts, so the old container is a way
+  back only as far as it accepts the newer schema.
+- **Settings**: `private/config/env.prod.sops` is the truth. `scripts/secrets-push.sh`
+  splits it into one file per container on the Proxmox host; `--check` only compares.
+  They take effect with the next deploy of that container.
+- **Backups**: Proxmox backs up the database and MinIO containers daily (keep 14). The
+  scripts in `infra/backup/` are for the Compose setup.
+- **MinIO runs with `--quiet`**: without it, it prints its root password to the console,
+  and the console is logged.
+
+## Docker host: first-time setup
 
 ```bash
 # On the fresh Proxmox VM, as a sudo-capable user:
@@ -42,7 +72,7 @@ Then **manually**:
 4. Drop `infra/backup/cron.example` into `/etc/cron.d/kp` (adjust the
    user/paths first).
 
-## Routine upgrades
+## Docker host: routine upgrades
 
 The API image is **built and pushed to GHCR locally** (not on the VM, not in
 CI) — build it first on your dev machine:
@@ -73,7 +103,7 @@ The script:
 Postgres and MinIO are **not** restarted by the script — bump them
 manually after reviewing release notes for each service.
 
-## MinIO: switching to the GHCR mirror (manual, once)
+## Docker host: switching MinIO to the GHCR mirror (manual, once)
 
 MinIO deleted `minio/minio` and `minio/mc` from Docker Hub on 2026-09-11.
 The compose file now runs Chainguard's build mirrored into the private
@@ -140,20 +170,24 @@ browser exposes no EME, so every piece stopped after a 30-second preview.
 
 How it is wired:
 
-- `infra/compose.internal-web.yml` runs Caddy (image built locally and
-  pushed to GHCR, like the API) publishing `:443` on the VM and proxying to
-  `api:8000`. Requests through it carry no `CF-Connecting-IP`, so the
+- Caddy (image built locally with its Caddyfile inside and pushed to GHCR, like
+  the API) listens on `:443` and proxies to the API (`KP_UPSTREAM`). In production
+  it is the container `kulturniprehled-caddy`; with Compose it comes from
+  `infra/compose.internal-web.yml`. Requests through it carry no `CF-Connecting-IP`, so the
   login-less trusted-LAN path and `/app` work exactly as on the LAN port,
   while the Cloudflare-tunnel path keeps 404ing `/app`.
 - The certificate is a real Let's Encrypt one, obtained by **DNS-01**
-  through the Cloudflare API (`CLOUDFLARE_DNS_API_TOKEN` in `/opt/kp/.env`,
+  through the Cloudflare API (`CLOUDFLARE_DNS_API_TOKEN`,
   needs Zone:DNS:Edit). The name therefore never needs to resolve publicly.
+  Caddy does not check the challenge record itself but waits 60 s: the home
+  router answers all DNS and caches "no such record" for 30 minutes, which
+  blocked every renewal until the certificate expired in November 2026.
 - The name resolves **only at home**: an OPNsense Unbound host override
-  points it at the VM's LAN IP. Away from home there is no record, so the
+  points it at Caddy's LAN IP. Away from home there is no record, so the
   planner is simply not there (the mobile app talks to the public API and
   is unaffected).
 
-Bring it up (or back up) with:
+With Compose, bring it up (or back up) with:
 
 ```bash
 cd /opt/kp/infra

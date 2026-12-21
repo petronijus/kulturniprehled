@@ -142,8 +142,9 @@ private/           private overlay (gitignored; its own repo)
 - Formatting is automatic (pre-commit hook): `dart format`, ruff,
   Biome, ktlint (`.editorconfig`), swift-format
   (`apps/mobile/ios/.swift-format`, macOS only).
-- Deploy: the API image is built locally and pushed to GHCR; the VM only
-  pulls (`scripts/build-push.sh`, `infra/deploy/upgrade.sh`).
+- Deploy: `just deploy` builds the API image locally, pushes it to GHCR and has
+  Ústředna roll it out to an OCI container on Proxmox (`scripts/deploy.sh`,
+  `infra/deploy/README.md`). `infra/deploy/upgrade.sh` is for Compose hosts only.
 - MinIO runs one image for server and `mc`, Chainguard's build mirrored into
   a private GHCR package; the reference lives only in the `x-minio-image`
   anchor of `infra/docker-compose.yml`. `minio/minio` and `minio/mc` are

@@ -8,6 +8,13 @@ drives the `vX.Y.Z` tags; per-release detail is on the
 
 ## [Unreleased]
 
+### Changed
+- **Production runs on Proxmox without Docker.** API, PostgreSQL, MinIO and
+  Caddy are OCI containers rolled out by Ústředna; `just deploy` builds,
+  installs the settings and deploys. The Compose files stay for development
+  and self-hosting. Caddy's image now carries its Caddyfile and takes the
+  API's address from `KP_UPSTREAM`.
+
 ### Added
 - **`events:ingest` PAT scope.** A token scoped to `events:read
   events:ingest` can run the whole ticket-ingest flow (create and update
@@ -19,6 +26,9 @@ drives the `vX.Y.Z` tags; per-release detail is on the
   `--expires-days`.
 
 ### Fixed
+- **The planner's certificate renews again.** Caddy waited for a DNS record
+  the home router had cached as missing, so every renewal failed and the
+  certificate expired in November; it now waits a fixed time.
 - **API image holds the tested dependencies.** The image installed with
   `pip install -e .`, which ignored `uv.lock` and took the newest releases
   at build time; FastAPI 0.165.1 then failed every request with a 500. It

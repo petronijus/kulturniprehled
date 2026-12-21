@@ -1,15 +1,20 @@
 # TLS front for the home-only season planner.
 #
 # The hostname exists ONLY in the home DNS (OPNsense Unbound host override
-# -> the VM's LAN IP) — there is no public DNS record. The certificate is
+# -> this container's LAN IP) — there is no public DNS record. The certificate is
 # obtained via ACME DNS-01 through the Cloudflare API, which works for
 # names that never resolve publicly. Everything is proxied to the API
-# container; requests through this path carry no CF-Connecting-IP header,
+# container ($KP_UPSTREAM, host:port); requests through this path carry no CF-Connecting-IP header,
 # so /app serves normally while the Cloudflare-tunnel path keeps 404ing it.
 
 {$KP_INTERNAL_HOSTNAME} {
 	tls {
 		dns cloudflare {$CLOUDFLARE_DNS_API_TOKEN}
+		# The home router answers every port-53 query itself and caches "no such
+		# record" for 30 minutes, so Caddy's own check for the challenge record
+		# never passes. Wait a fixed time instead; Let's Encrypt verifies it anyway.
+		propagation_delay 60s
+		propagation_timeout -1
 	}
-	reverse_proxy api:8000
+	reverse_proxy {$KP_UPSTREAM}
 }

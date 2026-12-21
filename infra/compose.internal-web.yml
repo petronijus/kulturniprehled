@@ -2,7 +2,7 @@
 #
 #   docker compose -f docker-compose.yml -f compose.internal-web.yml up -d caddy
 #
-# Publishes :443 on the VM for https://${KP_INTERNAL_HOSTNAME} (internal
+# Publishes :443 on the host for https://${KP_INTERNAL_HOSTNAME} (internal
 # split-horizon DNS name, e.g. kulturniprehled-plan.bastla.com). The cert
 # comes from Let's Encrypt via DNS-01 (CLOUDFLARE_DNS_API_TOKEN needs
 # Zone:DNS:Edit on the bastla.com zone). upgrade.sh never touches this
@@ -14,16 +14,16 @@ services:
     # Prebuilt locally and pushed to GHCR, like the API image — the VM only
     # pulls (see ai-config docs/DEPLOY-STANDARD.md). `build:` stays as the
     # provenance of that image: `docker build -t <image> infra/caddy`.
-    image: ghcr.io/petronijus/kulturniprehled-caddy:2
+    image: ghcr.io/petronijus/kulturniprehled-caddy:3
     build: ./caddy
     restart: always
     ports:
       - "443:443"
     environment:
+      KP_UPSTREAM: api:8000
       KP_INTERNAL_HOSTNAME: ${KP_INTERNAL_HOSTNAME:?internal planner hostname, e.g. kulturniprehled-plan.bastla.com}
       CLOUDFLARE_DNS_API_TOKEN: ${CLOUDFLARE_DNS_API_TOKEN:?Cloudflare token with Zone:DNS:Edit for the zone}
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:

@@ -1,6 +1,10 @@
 # Deployment
 
-The production target is a single Proxmox VM running Ubuntu Server LTS.
+Petr's production runs as OCI containers on Proxmox since 2026-12-21
+([`infra/deploy/README.md`](../infra/deploy/README.md)). This page describes the
+single-host setup with Docker Compose, for self-hosting.
+
+The target is a single Proxmox VM running Ubuntu Server LTS.
 Docker Compose runs the application stack; Cloudflare Tunnel exposes it
 publicly without opening ports on the home network.
 

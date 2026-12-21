@@ -164,6 +164,7 @@ docker compose --env-file /opt/kp/.env \
 ```
 
 For routine releases: `ssh deploy@kp-vm /opt/kp/infra/deploy/upgrade.sh`.
+Petr's own instance runs on Proxmox without Docker and deploys with `just deploy`.
 
 ## Mobile release
 

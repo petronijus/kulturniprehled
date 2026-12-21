@@ -82,15 +82,15 @@ same upload. Until 1.2.0 it was a sideloaded APK on GitHub Releases.
 
 ### Backend deploy (only when the API or the planner changed)
 
-The image is built **locally** and pushed to GHCR; the VM only pulls
-(`scripts/build-push.sh`, then `upgrade.sh` — never `--build` on the VM;
-see Petr's deploy standard, `ai-config/docs/DEPLOY-STANDARD.md` in the
-ai-config repo).
+`just deploy` does all of it: builds the image **locally**, pushes it to GHCR,
+installs the settings on the Proxmox host and has Ústředna roll it out
+(`scripts/deploy.sh`; what runs where: `infra/deploy/README.md`). It needs the
+ustredna checkout, 1Password and SSH to the Proxmox host.
 
-`scripts/build-push.sh` builds for `linux/amd64` (the VM's platform) on any
+`scripts/build-push.sh` builds for `linux/amd64` (the server's platform) on any
 machine, the arm64 MacBook included, and refuses to push if the built image
-reports another platform; an arm64-only image fails on the VM with "no
-matching manifest for linux/amd64". Set `KP_API_PLATFORM` only if the VM's
+reports another platform; an arm64-only image fails on the server with "no
+matching manifest for linux/amd64". Set `KP_API_PLATFORM` only if the server's
 architecture changes.
 
 **Order: deploy the API first, then upload the app** (Play and TestFlight)
@@ -102,14 +102,8 @@ and that API produces no notifications for the app to show at all.
 
 After the deploy that adds migration 0020 (ticket codes), the API's
 ticket sweep scans the tickets uploaded earlier on its first start; check
-`docker compose logs api | grep ticket_sweep` for `ticket_sweep_failures`.
-
-```bash
-KP_API_TAG=$(git rev-parse --short HEAD) ./scripts/build-push.sh
-ssh petronijus@192.0.2.101 'cd /opt/kp \
-  && sed -i "s/^KP_API_TAG=.*/KP_API_TAG=<tag>/" .env \
-  && KP_API_TAG=<tag> ./infra/deploy/upgrade.sh'
-```
+its log on the Proxmox host (`/var/log/ustredna-oci/kulturniprehled.log`) for
+`ticket_sweep_failures`.
 
 `build-push.sh` installs dependencies from `apps/api/uv.lock` (the image runs
 `uv sync --frozen`, so it holds exactly the versions `just ci` tested) and runs
@@ -119,17 +113,10 @@ throwaway Postgres + MinIO, answer `/healthz` and refuse an unauthenticated
 `pip install -e .` resolved FastAPI 0.165.1 instead of the locked 0.142.0 and
 answered every request with a 500; prod was rolled back to the previous tag.)
 
-**Rollback**: set the previous tag in `/opt/kp/.env` and recreate the API —
-`sed -i "s/^KP_API_TAG=.*/KP_API_TAG=<previous>/" .env && docker compose -f
-infra/docker-compose.yml --env-file .env up -d api` (`docker images
-ghcr.io/petronijus/kulturniprehled-api` on the VM lists the tags it has).
-
-`KP_API_TAG` stays pinned in `/opt/kp/.env` (infra/deploy/README.md): any
-later `docker compose up` re-creates the API from that tag, so the pin moves
-with every deploy. The VM checkout pulls over HTTPS (the repo is public) so
-the compose files follow `main`. If a release changes
-`infra/deploy/upgrade.sh`, run it twice — the first run pulls the new
-script, the second uses it.
+**Rollback**: the previous container is still on the Proxmox host, stopped. Going back
+to it is described in ustredna's service notes ("Going back by hand"). It runs
+the old code against the current database, so it works only if the old code accepts the
+newer schema.
 
 ### Smoke test
 

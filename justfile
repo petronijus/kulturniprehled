@@ -178,6 +178,10 @@ release-android notes="" track="internal": build-aab
 play-tracks:
     scripts/play.py tracks
 
+# Deploy to production: the API and planner, or `just deploy caddy`
+deploy what="api":
+    scripts/deploy.sh {{what}}
+
 # The API image exactly as scripts/build-push.sh builds it, tagged locally only
 # and then started against a throwaway Postgres + MinIO to prove it serves requests
 build-api: _docker

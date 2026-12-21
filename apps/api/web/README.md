@@ -9,7 +9,7 @@ calendar left, candidate cards right, scenario tabs on top, drag & drop
 backend refuses `/app` requests that came through the Cloudflare Tunnel,
 and with `WEB_TRUSTED_LAN=true` direct requests from the home network get
 a season-scoped principal automatically — the network IS the auth. Reach
-it via LAN `http://192.168.20.101:18000/app`, over Tailscale, or (with
+it via LAN `http://<LAN name>:18000/app`, over Tailscale, or (with
 the optional caddy overlay) `https://kulturniprehled-plan.bastla.com/app`.
 
 ## Commands

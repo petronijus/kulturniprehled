@@ -96,7 +96,7 @@ divadlo template + symlink + uncomment. No aggregator changes.
    `WEB_TRUSTED_LAN=true` in `/opt/kp/.env` (direct requests from the
    home network authenticate automatically with season-only scopes;
    Cloudflare-tunneled requests never do). Reach it at
-   `http://192.168.20.101:18000/app`, over Tailscale, or — optional
+   `http://<LAN name>:18000/app`, over Tailscale, or — optional
    HTTPS niceness — `https://kulturniprehled-plan.bastla.com/app`:
 
    - OPNsense host override `kulturniprehled-plan.bastla.com` →

@@ -18,3 +18,9 @@
 	}
 	reverse_proxy {$KP_UPSTREAM}
 }
+
+# The planner's plain address on the LAN, http://<home DNS name>:18000/app/: it keeps the
+# port the API had when Docker published it.
+http://:18000 {
+	reverse_proxy {$KP_UPSTREAM}
+}

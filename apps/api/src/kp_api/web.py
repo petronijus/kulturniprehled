@@ -10,7 +10,7 @@ Network exposure: the API is public (Cloudflare Tunnel — the mobile apps
 and the cloud routine need it), but the planner is a home tool. With
 `WEB_PUBLIC=false` (default), requests that arrived through Cloudflare are
 refused with 404 and only direct access works — LAN
-(`http://192.168.20.101:18000/app`) and Tailscale
+(`http://<LAN name>:18000/app`) and Tailscale
 (`https://<vm>.<tailnet>.ts.net/app` via `tailscale serve`). Detection
 keys on the `CF-Connecting-IP` header, which cloudflared injects into
 every proxied request and which cannot be stripped by an outside caller —

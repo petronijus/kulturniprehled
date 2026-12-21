@@ -168,6 +168,9 @@ from the home network. It is not a nicety: Spotify's embed player only
 plays full tracks in a **secure context** — over plain `http://<LAN IP>` the
 browser exposes no EME, so every piece stopped after a 30-second preview.
 
+The old plain address on the LAN, port 18000, keeps working: the same Caddy
+listens there too.
+
 How it is wired:
 
 - Caddy (image built locally with its Caddyfile inside and pushed to GHCR, like

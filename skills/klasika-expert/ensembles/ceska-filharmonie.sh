@@ -38,7 +38,7 @@ while [ "$page" -le "$MAX_PAGES" ]; do
     fi
     python3 "$KP_FETCH" get --kind listing "$PAGE_URL" >"$PAGE_TMP" || break
     [ ! -s "$PAGE_TMP" ] && break
-    CARDS=$(grep -c 'class="event style-default' "$PAGE_TMP" || true)
+    CARDS=$(grep -cE 'class="event[^"]*style-default' "$PAGE_TMP" || true)
     [ "${CARDS:-0}" -eq 0 ] && break
     cat "$PAGE_TMP" >> "$TMP"
     page=$((page + 1))
@@ -52,7 +52,7 @@ from prague_time import stamp
 src = open(os.environ["HTML_PATH"], encoding="utf-8").read()
 ensemble = os.environ["ENSEMBLE"]
 
-cards = re.split(r'<[^>]+class="event\s+style-default', src)
+cards = re.split(r'<[^>]+class="event[^"]*style-default', src)
 items = []
 seen = set()
 

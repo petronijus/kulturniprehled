@@ -17,6 +17,11 @@ data is cached, and the servers are only asked again when a page is old:
   the detail page of a concert the ticket watchdog follows after a few days
   (`KP_FETCH_FRESH_URLS`). Each URL's age limit is shortened by a stable
   0–25 % jitter, so a site's pages do not all fall due in the same week.
+* **one age for a paged listing** — the pages of a listing are cut from one
+  list, so page 3 of today and page 4 of last month leave out what moved
+  between them (ČF, 2026-12-29: 15 January to 9 February was in neither).
+  `--page-of FIRST` ties a page to the first one: it is asked for again when,
+  and only when, the first page was checked after it.
 * **conditional requests** — a page that has not changed costs a 304, not a
   download (`If-None-Match` / `If-Modified-Since` from the cached response).
 * **a budget per host** — at most N requests in any 24 hours, across every
@@ -48,7 +53,8 @@ Environment:
     KP_FETCH_CACHE        cache directory (tests, other machines).
 
 CLI (the bash scrapers):
-    kp_fetch.py get --kind listing|detail|feed URL   body on stdout; exit 0,
+    kp_fetch.py get --kind listing|detail|feed [--page-of FIRST] URL
+                                                     body on stdout; exit 0,
                                                      or 3 when there is none
     kp_fetch.py status [HOST]                        hosts' budget and cooldown
     kp_fetch.py prune                                drop entries unused for a year
@@ -284,8 +290,18 @@ class Fetcher:
 
     # --- the one entry point -------------------------------------------------
 
-    def get(self, url: str, kind: str) -> bytes | None:
-        """The page body, from the cache or the network; None when neither has it."""
+    def _is_fresh(self, url: str, kind: str, meta: dict[str, Any], page_of: str | None) -> bool:
+        checked = float(meta["checked_at"])
+        first = self._load(page_of)[0] if page_of and page_of != url else None
+        if first is not None:
+            return checked >= float(first["checked_at"])
+        return self.clock() - checked < self.max_age(url, kind)
+
+    def get(self, url: str, kind: str, page_of: str | None = None) -> bytes | None:
+        """The page body, from the cache or the network; None when neither has it.
+
+        ``page_of`` is the first page of the listing this one continues.
+        """
         if kind not in MAX_AGE:
             raise ValueError(f"unknown kind {kind!r}")
         host = urlsplit(url).hostname
@@ -293,8 +309,7 @@ class Fetcher:
             raise ValueError(f"not a URL: {url!r}")
         self._maybe_prune()
         meta, cached = self._load(url)
-        now = self.clock()
-        if meta is not None and now - float(meta["checked_at"]) < self.max_age(url, kind):
+        if meta is not None and self._is_fresh(url, kind, meta, page_of):
             log("cached", url)
             return self._served(meta, cached)
 
@@ -462,6 +477,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("get", help="print a page's body")
     g.add_argument("--kind", required=True, choices=sorted(MAX_AGE))
+    g.add_argument("--page-of", metavar="FIRST", help="the first page of the listing it continues")
     g.add_argument("url")
     s = sub.add_parser("status", help="hosts' budget and cooldown")
     s.add_argument("host", nargs="?")
@@ -470,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
 
     fetcher = Fetcher()
     if a.cmd == "get":
-        body = fetcher.get(a.url, a.kind)
+        body = fetcher.get(a.url, a.kind, a.page_of)
         if body is None:
             return 3
         sys.stdout.buffer.write(body)

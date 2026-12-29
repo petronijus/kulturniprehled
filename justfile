@@ -105,6 +105,7 @@ test-scripts:
     python3 skills/lib/test_kp_token.py
     python3 skills/lib/test_spotify_web.py
     python3 skills/klasika-expert/ensembles/lib/test_prague_time.py
+    python3 skills/klasika-expert/ensembles/lib/test_ceska_filharmonie.py
     python3 skills/ticket-parser/bin/test_pdf_pages.py
     python3 tools/dev/test_pii_scan.py
     python3 scripts/test_play.py

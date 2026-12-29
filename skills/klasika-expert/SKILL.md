@@ -262,6 +262,10 @@ venue has not published a programme yet prints `PROGRAM_UNPUBLISHED=<url>`
 and carries a `program_note` instead. Only the first kind is worth a
 WebFetch in step 5d — re-reading the second would buy nothing.
 
+`INCOMPLETE=<url> read N of M pages` means that the listing was cut short: the
+site changed its markup or a page is missing. The candidates that came are
+right, the rest of the season is not there; say so in the run log.
+
 
 ```bash
 # weekly: the watchdog's detail pages are re-checked every few days

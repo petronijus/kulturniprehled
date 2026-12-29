@@ -15,6 +15,15 @@ drives the `vX.Y.Z` tags; per-release detail is on the
   and self-hosting. Caddy's image now carries its Caddyfile and takes the
   API's address from `KP_UPSTREAM`.
 
+### Fixed
+- **The Česká filharmonie listing is read whole again.** Its cards got one
+  more class, so every page fetched since December looked empty and the
+  scraper stopped there without a word. A card is now known by `event` alone,
+  and a listing that ends before its last page is reported (`INCOMPLETE=`).
+- **The pages of one listing are fetched together** (ČF, FOK, SOČR). Each was
+  cached on its own clock, and concerts that moved between two of them were
+  in neither.
+
 ### Added
 - **`events:ingest` PAT scope.** A token scoped to `events:read
   events:ingest` can run the whole ticket-ingest flow (create and update

@@ -25,7 +25,7 @@ trap 'rm -f "$TMP" "$PAGE_TMP"' EXIT
 
 page=0
 while [ "$page" -lt "$MAX_PAGES" ]; do
-    python3 "$KP_FETCH" get --kind listing "$URL?page=$page" >"$PAGE_TMP" || break
+    python3 "$KP_FETCH" get --kind listing --page-of "$URL?page=0" "$URL?page=$page" >"$PAGE_TMP" || break
     [ ! -s "$PAGE_TMP" ] && break
     CARDS=$(grep -c 'class="Program-item ' "$PAGE_TMP" || true)
     [ "${CARDS:-0}" -eq 0 ] && break

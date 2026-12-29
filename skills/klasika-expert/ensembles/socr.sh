@@ -27,7 +27,7 @@ trap 'rm -f "$TMP" "$PAGE_TMP"' EXIT
 
 page=0
 while [ "$page" -lt "$MAX_PAGES" ]; do
-    python3 "$KP_FETCH" get --kind listing "$URL?page=$page" >"$PAGE_TMP" || break
+    python3 "$KP_FETCH" get --kind listing --page-of "$URL?page=0" "$URL?page=$page" >"$PAGE_TMP" || break
     [ ! -s "$PAGE_TMP" ] && break
     # Count cards with the SAME pattern the parser uses below — the block's
     # class name rotates (b-099d → b-004 sometime before 2026-08), and keying

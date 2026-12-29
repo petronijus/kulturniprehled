@@ -3,9 +3,11 @@
 # schema as the other ensemble scrapers — see ../SKILL.md step 5 for the
 # normalised JSON shape.
 #
-# ČF uses Umbraco; each event card is `<div class="event style-default ...">`
-# with a `<time datetime="ISO">` for the date and the title inside the
-# `event__headline` anchor. Clean structure, stable across reloads.
+# ČF uses Umbraco; each event card is an element of the class `event` with a
+# `<time datetime="ISO">` for the date and the title inside the
+# `event__headline` anchor. The classes beside `event` change (`event
+# style-default` became `event event--program style-default` in 2026-12, which
+# emptied every page fetched since), so only `event` itself is matched.
 
 set -u
 
@@ -29,6 +31,8 @@ TMP=$(mktemp -t cf-XXXXXX.html)
 PAGE_TMP=$(mktemp -t cf-page-XXXXXX.html)
 trap 'rm -f "$TMP" "$PAGE_TMP"' EXIT
 
+# The one pattern of a card, for the loop and for the parser below.
+export CARD='<[^>]+class="event(?:\s[^"]*)?"'
 page=1
 while [ "$page" -le "$MAX_PAGES" ]; do
     if [ "$page" -eq 1 ]; then
@@ -36,13 +40,21 @@ while [ "$page" -le "$MAX_PAGES" ]; do
     else
         PAGE_URL="$URL/?stranka=$page"
     fi
-    python3 "$KP_FETCH" get --kind listing "$PAGE_URL" >"$PAGE_TMP" || break
+    python3 "$KP_FETCH" get --kind listing --page-of "$URL" "$PAGE_URL" >"$PAGE_TMP" || break
     [ ! -s "$PAGE_TMP" ] && break
-    CARDS=$(grep -c 'class="event style-default' "$PAGE_TMP" || true)
+    CARDS=$(python3 -c '
+import os, re, sys
+print(len(re.findall(os.environ["CARD"], open(sys.argv[1], encoding="utf-8").read())))
+' "$PAGE_TMP" 2>/dev/null || echo 0)
     [ "${CARDS:-0}" -eq 0 ] && break
     cat "$PAGE_TMP" >> "$TMP"
     page=$((page + 1))
 done
+
+# The title counts the pages ("Stránka 3 z 6"). Fewer read than that is a
+# truncated season, not a short one: say so instead of passing it on quietly.
+LAST=$(cat "$TMP" "$PAGE_TMP" | grep -oE 'Stránka [0-9]+ z [0-9]+' | awk '{ if ($4 > n) n = $4 } END { print n + 0 }')
+[ $((page - 1)) -lt "${LAST:-0}" ] && echo "INCOMPLETE=$URL read $((page - 1)) of $LAST pages" >&2
 
 [ ! -s "$TMP" ] && { echo '[]'; exit 0; }
 
@@ -52,7 +64,7 @@ from prague_time import stamp
 src = open(os.environ["HTML_PATH"], encoding="utf-8").read()
 ensemble = os.environ["ENSEMBLE"]
 
-cards = re.split(r'<[^>]+class="event\s+style-default', src)
+cards = re.split(os.environ["CARD"], src)
 items = []
 seen = set()
 

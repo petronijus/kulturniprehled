@@ -114,6 +114,30 @@ def test_stale_page_is_revalidated(root: pathlib.Path) -> None:
 
 
 @case
+def test_pages_of_one_listing_share_its_age(root: pathlib.Path) -> None:
+    clock, net = Clock(), Net()
+    second, third = f"{CF}/?stranka=2", f"{CF}/?stranka=3"
+
+    def walk() -> int:
+        before = len(net.calls)
+        for url in (CF, second, third):
+            fetcher(root, net, clock).get(url, "listing", CF)
+        return len(net.calls) - before
+
+    assert walk() == 3
+    clock.now += 20 * DAY
+    assert walk() == 0
+    clock.now += 9 * DAY  # the first page is due, whatever the others' own limits
+    assert walk() == 3
+    assert walk() == 0, "a page was asked for twice"
+    clock.now += 20 * DAY
+    f = fetcher(root, net, clock)
+    f.get(f"{CF}/?stranka=4", "listing", CF)  # new since: fetched, and kept
+    assert walk() == 0
+    ok("the pages of one listing are asked for together with its first page")
+
+
+@case
 def test_changed_page_replaces_the_cache(root: pathlib.Path) -> None:
     clock, net = Clock(), Net(page(), page(b"<html>v2</html>", '"v2"'))
     f = fetcher(root, net, clock)

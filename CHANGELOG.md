@@ -16,6 +16,9 @@ drives the `vX.Y.Z` tags; per-release detail is on the
   API's address from `KP_UPSTREAM`.
 
 ### Fixed
+- **A claudebox run checks its sandbox before it starts.** With the sandbox
+  broken by an Ubuntu profile, the run of 26 December ended without a digest
+  and without an alert.
 - **The Česká filharmonie listing is read whole again.** Its cards got one
   more class, so every page fetched since December looked empty and the
   scraper stopped there without a word. A card is now known by `event` alone,

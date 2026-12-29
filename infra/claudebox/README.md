@@ -41,10 +41,27 @@ Two runs live here, and one token for ad-hoc sessions:
    }
    PROFILE
    sudo apparmor_parser -r /etc/apparmor.d/bwrap
-   bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all true && echo ok
+   bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc unshare --user --map-root-user true && echo ok
    ```
 
    Installed on the claudebox on 2026-10-10.
+
+   Ubuntu 26.04 brings its own profile for the same program,
+   `bwrap-userns-restrict`. It is loaded after this one, replaces it, and
+   forbids the second user namespace Claude Code makes inside the first
+   (2.1.353 still ran, 2.1.358 does not): `apply-seccomp: write /proc/self/setgroups …
+   Permission denied`. Leave only the profile above:
+
+   ```bash
+   sudo mkdir -p /etc/apparmor.d/disable
+   sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+   sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+   sudo apparmor_parser -r /etc/apparmor.d/bwrap
+   ```
+
+   What it gives up: whatever is started through `bwrap` may again make user
+   namespaces of its own. The runs check the sandbox before they start
+   (`require_sandbox`) and report when it does not work.
 4. **Scoped PAT** — mint on the prod VM and place on the claudebox
    without it ever touching a terminal:
 

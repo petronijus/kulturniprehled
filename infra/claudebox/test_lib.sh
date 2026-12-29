@@ -107,6 +107,19 @@ printf '#!/bin/sh\necho %s\n' "'{\"loggedIn\": true, \"authMethod\": \"claude.ai
 run_with_lib 'require_claude_login' || fail_test "valid login rejected"
 ok "valid login passes"
 
+# 5b. a sandbox that cannot nest a user namespace → the run fails before it starts
+setup
+printf '#!/bin/sh\necho "unshare: write failed" >&2\nexit 1\n' >"$T/case/bin/bwrap"
+chmod +x "$T/case/bin/bwrap"
+if run_with_lib 'install_run_trap; RUN_STAGE=sync; require_sandbox' >/dev/null 2>&1; then
+  fail_test "broken sandbox did not fail"
+fi
+alerts | grep -q 'Reason:.*sandbox cannot start' || fail_test "failure alert lacks the sandbox"
+# The probe has to nest a namespace inside bwrap's, as the session does.
+printf '#!/bin/sh\ncase "$*" in *--unshare-user*unshare*--user*) exit 0 ;; esac\nexit 1\n' >"$T/case/bin/bwrap"
+run_with_lib 'require_sandbox' || fail_test "working sandbox rejected"
+ok "a broken sandbox fails early with an alert"
+
 # 6. whatever the agent leaves behind is parked after the run, even on success
 setup
 run_with_lib 'install_run_trap; RUN_STAGE=claude; echo agent-edit >"$REPO/file.txt"; RUN_STAGE=done' >/dev/null

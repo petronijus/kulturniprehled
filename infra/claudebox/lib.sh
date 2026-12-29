@@ -92,6 +92,16 @@ require_claude_login() {
     || fail "claude is not logged in on this box — run \`claude auth login\` (or /login in the tmux session)"
 }
 
+# require_sandbox  — Claude Code's Bash sandbox puts a second user namespace
+# inside bubblewrap's. Ubuntu's own profile for bwrap forbids that, and the
+# session then starts, finds that no command runs, and ends as if all were
+# well (2026-12-26: no digest, exit 0). Do the same thing before starting.
+require_sandbox() {
+  bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc \
+    unshare --user --map-root-user true 2>/dev/null \
+    || fail "the Bash sandbox cannot start on this box: AppArmor or bubblewrap changed (infra/claudebox/README.md, \"Sandbox prerequisites\")"
+}
+
 # prepare_session  — build what the headless session runs inside, in a
 # throwaway directory under $CFG_DIR that the exit trap removes:
 #   * the --settings file (session_settings.py): permissions from

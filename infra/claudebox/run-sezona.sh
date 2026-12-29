@@ -43,6 +43,7 @@ sync_checkout
 # copy; the second sync is a no-op. exec skips the exit trap on purpose.
 [ -n "${KP_SYNCED:-}" ] || KP_SYNCED=1 exec "$HERE/run-sezona.sh" "$@"
 require_claude_login
+require_sandbox
 
 export KP_API_BASE="${KP_API_BASE:-https://kulturniprehled.bastla.com}"
 if [ -z "$REHEARSAL" ]; then

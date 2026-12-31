@@ -74,6 +74,7 @@ just secrets-decrypt   # .env for the dev stack (needs the overlay and 1Password
 | `just test-dart` | `flutter test` | app changes |
 | `just test-web` | vitest | SPA changes |
 | `just test-scripts` | stdlib tests of `kp_validate`, the seat watcher, the claudebox runner and the PII scan | script changes |
+| `just docs-review` | the docs-writer agent (`claude -p`, Markdown files only) on everything changed since its last review, then the docs check; the reviewed state goes to `.claude/docs-reviewed` | before a commit that is meant to be pushed; the pre-push hook refuses without it |
 | `just ci` | the fast lane plus the debug APK, the SPA bundle, the API image and, on macOS, the iOS build | before a commit that is meant to be pushed |
 
 What the tests cover:
@@ -111,7 +112,7 @@ What the tests cover:
 |---|---|
 | pre-commit | formats staged files and re-stages them; gitleaks scans the staged diff; the PII scan checks the added lines; the docs check |
 | commit-msg | Conventional Commits, subject ≤ 72 characters |
-| pre-push | `just check` |
+| pre-push | the docs review covers the pushed commit (`tools/dev/docs-review.py`; an autosync and a machine without `claude` pass with a note), then `just check` |
 
 Personal overrides go into `lefthook-local.yml` (gitignored).
 
@@ -206,4 +207,5 @@ VM the manual MinIO step in `infra/deploy/README.md`.
 | `Unresolved reference` in a plugin's Kotlin after a dependency upgrade (seen with `sentry_flutter`) | stale incremental build from the old plugin version: `cd apps/mobile/android && ./gradlew --stop`, then `flutter clean` in `apps/mobile` |
 | a scraper run (`fok.sh`) takes minutes | expected: it fetches every detail page |
 | the commit is refused with `pii-scan` | replace the value with a placeholder and put the real one in `private/` |
+| The push is refused: "has not reviewed" | `just docs-review`, commit its changes and `.claude/docs-reviewed`, push again. Only when Claude cannot run: `tools/dev/docs-review.py by-hand "<reason>"` |
 | `docs-check` names a path or recipe that is right in context (another repo's file, a future file in a plan) | write the reference so it cannot be misread, or put `<!-- docs-check: ignore -->` on that line (above a code fence: the whole block); docs that record history go to `EXCLUDE` in `tools/dev/docs-check.py` |

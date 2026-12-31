@@ -70,6 +70,7 @@ Read `docs/sync.md` before touching sync, the outbox or any synced entity,
 | `just check` | fast lane (~1 min): formatting, all analyzers, docs check, Dart, API (testcontainers), web and script tests |
 | `just check-affected` | the fast lane narrowed to the units changed since the last tree that passed it (the Claude Code Stop hook's check) |
 | `just ci` | full gate: fast lane + debug APK, SPA bundle, API image, and the iOS build on macOS |
+| `just docs-review` | the docs agent corrects the docs for everything changed since its last review; before a commit that will be pushed (the pre-push hook refuses without it) |
 | `just fmt` | format everything (`tools/dev/format.sh`) |
 | `just test-api` / `test-dart` / `test-web` / `test-scripts` | one test layer |
 | `just lint-py` / `lint-dart` / `lint-web` / `lint-shell` | one analyzer |
@@ -116,7 +117,7 @@ infra/             compose files, deploy, backup, claudebox timers, iOS release 
 scripts/           image build + push, secrets, PAT minting, iOS private-value injection
 assets-source/     brand masters (Petr's; read-only)
 packages/          OpenAPI notes (no snapshot: the API serves /openapi.json)
-tools/dev/         formatter, doctor, commit-msg check, PII scan, docs check, affected lane
+tools/dev/         formatter, doctor, commit-msg check, PII scan, docs check, docs review, affected lane
 docs/              architecture, sync, API, release, deployment, development
 private/           private overlay (gitignored; its own repo)
 ```

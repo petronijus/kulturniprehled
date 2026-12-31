@@ -74,6 +74,10 @@ lint-shell:
 lint-docs:
     tools/dev/docs-check.py
 
+# The docs agent goes through every change since its last review (the pre-push hook asks for it)
+docs-review:
+    tools/dev/docs-review.py run
+
 # Dart widget and unit tests
 test-dart:
     cd {{mobile}} && flutter test

@@ -1,7 +1,7 @@
 # Architecture
 
 High-level architecture for Kulturní Přehled. The system is intentionally
-small — two users, a single shared workspace, one Proxmox VM — and the
+small — two users, a single shared workspace, one Proxmox host — and the
 boundaries below reflect that scope rather than a generic
 production-grade microservice template.
 
@@ -20,8 +20,9 @@ production-grade microservice template.
 FastAPI ──> PostgreSQL  (events, watchlist, sync log, users, costs, recommendations,
         │                season plans / candidate pool / scenarios — web-only, not synced)
         ──> MinIO       (ticket PDFs, posters, venue photos)
-        ──> Anthropic   (ticket parsing, future embeddings)
-        ──> Google Cal  (one-way sync, idempotent via extendedProperties.kp_event_id)
+        <── Calendar    (shared calendar as an iCal feed → blocked days in the planner)
+
+Ticket-ingest skill ──> Google Calendar + Drive   (the API calls no LLM and writes to neither)
 ```
 
 The season planner (`/app`) is a fourth client surface: a React SPA served
@@ -58,9 +59,10 @@ desktop-browser workflow.
   the API decoded from each ticket, full screen and at full brightness
   for the venue scanner. See [sync.md](./sync.md) for the
   caching layer's invariants.
-- **One-way Google Calendar sync** — Google Calendar cannot represent
+- **Events go to Google Calendar one way** — Google Calendar cannot represent
   tickets, costs or ratings; round-tripping would silently lose data
-  on the Google side and then re-import as stubs. We push, never pull.
+  on the Google side and then re-import as stubs. The ticket-ingest skill
+  pushes; no calendar entry ever becomes a KP event.
 
 ## Push, deliberately omitted
 
@@ -166,24 +168,25 @@ background. See `assets-source/brand/README.md` for the contract.
 
 The M12 slot turned out **not** to be a server-side worker writing
 into the `recommendations` table. Instead it lives entirely in
-`skills/` as a Claude Code skill suite, scheduled via `/schedule`.
+`skills/` as a Claude Code skill suite, run weekly by a systemd timer on
+the claudebox ([`infra/claudebox/README.md`](../infra/claudebox/README.md)).
 The trade-off: server-side cron would have meant scrapers + LLM API
-calls + email composition all in Python; the skill approach reuses
-Claude Code's MCP servers (Spotify, google-workspace) and WebFetch
-for free, and Claude itself does the ranking step.
+calls all in Python; the skill approach reuses Claude Code and WebFetch,
+and Claude itself does the ranking step.
 
 Topology:
 
 ```
-/schedule (Sat 11:00) ─→ /kulturni-prehled (aggregator)
+timer (Sat 11:00) ─────→ /kulturni-prehled (aggregator)
                             │
                             ├─→ Skill /klasika-expert     → /tmp/kp-digest-CW<n>/klasika.json
                             ├─→ Skill /elektronika-expert → elektronika.json
-                            ├─→ Skill /divadlo-expert     → divadlo.json (future)
-                            └─→ Skill /film-expert        → film.json (future)
+                            ├─→ Skill /divadlo-expert     → divadlo.json (disabled)
+                            └─→ Skill /film-expert        → film.json (disabled)
                                               │
                                               ▼
-                            merge + balance + spacing + Gmail send
+                            diff against the season pool → e-mail novelties
+                            (POST /v1/digest/send)
 ```
 
 Per-expert candidate gathering is a **hybrid** — static bash

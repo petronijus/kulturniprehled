@@ -13,8 +13,8 @@ Codex, …); humans start at `README.md`.
 | Planner | React + Vite SPA served by the API at `/app` (home network only) |
 | Auth | Google OAuth2 (PKCE) → JWT + refresh-token rotation; scoped PATs for the skills |
 | Background | WorkManager / BGTaskScheduler 30-min sync + local notifications (no APNs/FCM, `docs/architecture.md`) |
-| LLM | Anthropic Claude API behind an `LLMProvider` abstraction |
-| Hosting | Proxmox VM, Docker Compose, Cloudflare Tunnel; image on GHCR |
+| LLM | Claude Code skills (`skills/`); the API itself calls no model |
+| Hosting | OCI containers on Proxmox (Docker Compose for dev and self-hosting), Cloudflare Tunnel; image on GHCR |
 
 Read `docs/sync.md` before touching sync, the outbox or any synced entity,
 `docs/architecture.md` before touching notifications or background work, and

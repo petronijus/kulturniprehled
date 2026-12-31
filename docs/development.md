@@ -68,12 +68,12 @@ just secrets-decrypt   # .env for the dev stack (needs the overlay and 1Password
 | Recipe | Runs | When |
 |---|---|---|
 | `just check` | format check, `flutter analyze`, ruff + mypy, Biome + tsc, shellcheck, `just lint-docs`, and every test below except builds (~1.5 min, most of it the API tests) | pre-push hook |
-| `just check-affected` | `tools/dev/check-affected.sh`: the format check of the changed files, the docs check, shellcheck, and the analyzers and tests of the units changed since the last tree that passed this lane (`apps/mobile`, `apps/api`, `apps/api/web`, the scripts); the whole `just check` when a shared file changed (the justfile, `tools/`, `.claude/hooks`, root config) or nothing has passed yet in this clone | Claude Code Stop hook (waits while background agents are working) |
+| `just check-affected` | `tools/dev/check-affected.sh`: the format check of the changed files, the docs check, shellcheck, and the analyzers and tests of the units changed since the last tree that passed this lane (`apps/mobile`, `apps/api`, `apps/api/web`, the scripts); the whole `just check` when a shared file changed (the justfile, `tools/`, `.claude/hooks`, root config) or nothing has passed yet in this clone | Claude Code Stop hook, in the background: it wakes Claude only on a failure (waits while background agents are working) |
 | `just lint-docs` | `tools/dev/docs-check.py`: every `just` recipe, relative link, heading anchor, repo path in inline code and `@import` the docs name exists; AGENTS.md and CLAUDE.md within 200 lines | pre-commit hook, `just check` |
 | `just test-api` | pytest against Postgres 16 and MinIO in testcontainers | API changes |
 | `just test-dart` | `flutter test` | app changes |
 | `just test-web` | vitest | SPA changes |
-| `just test-scripts` | stdlib tests of `kp_validate`, the seat watcher, the claudebox runner and the PII scan | script changes |
+| `just test-scripts` | stdlib tests of the skill, claudebox, release and dev-tool scripts | script changes |
 | `just docs-review` | the docs-writer agent (`claude -p`, Markdown files only) on everything changed since its last review, then the docs check; the reviewed state goes to `.claude/docs-reviewed` | before a commit that is meant to be pushed; the pre-push hook refuses without it |
 | `just ci` | the fast lane plus the debug APK, the SPA bundle, the API image and, on macOS, the iOS build | before a commit that is meant to be pushed |
 
@@ -88,7 +88,8 @@ What the tests cover:
 - **Web**: the planner's domain logic — ISO weeks, violations (mirror of
   `kp_validate.py`), programme keys, the play queue.
 - **Scripts**: the season validator, the seat watcher's hall parser, the
-  claudebox runner's git handling, the PII scan.
+  claudebox runner's git handling and sandbox check, the scrapers' page cache
+  and date handling, the PII scan.
 - **Performance** (on demand, not in any lane): `just perf-agenda <device>`
   scrolls a seeded agenda on an Android device or emulator in a profile build while
   the tilt sensor jitters, and writes build/raster frame percentiles to
@@ -184,7 +185,7 @@ VM the manual MinIO step in `infra/deploy/README.md`.
 - `.claude/` (committed): `settings.json` (permissions and hooks),
   `hooks/` (guard and format every write, shell writes included; refuse to
   print key material, also through wrappers and recursive searches, and
-  deny a call the guard cannot parse; run `just check` before a turn ends), `agents/` (`test-runner`,
+  deny a call the guard cannot parse; run `just check-affected` in the background after a turn), `agents/` (`test-runner`,
   `test-writer`, `docs-writer`, `integrity-reviewer`), `rules/` (Flutter app, Android,
   iOS, API, web, skills), and `harness-version` — the version of Petr's
   harness standard this repo follows (`/project-setup upgrade` brings it up

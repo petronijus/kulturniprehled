@@ -62,13 +62,15 @@ Two runs live here, and one token for ad-hoc sessions:
    What it gives up: whatever is started through `bwrap` may again make user
    namespaces of its own. The runs check the sandbox before they start
    (`require_sandbox`) and report when it does not work.
-4. **Scoped PAT** — mint on the prod VM and place on the claudebox
+4. **Scoped PAT** — mint in the API's container and place on the claudebox
    without it ever touching a terminal:
 
    ```bash
-   # on the VM (192.168.20.101), from /opt/kp:
-   docker compose -f infra/docker-compose.yml --env-file .env exec -T api \
-     python -m kp_api.cli mint-pat --email <owner-email> --name claudebox-weekly --quiet \
+   # on the Proxmox host; with Compose: docker compose -f infra/docker-compose.yml
+   # --env-file .env exec -T api python -m kp_api.cli … on the Compose host
+   ct=$(pct list | awk '$2 == "running" && $NF == "kulturniprehled" {print $1}')
+   pct exec "$ct" -- sh -c 'cd /app && exec python -m kp_api.cli "$@"' sh \
+     mint-pat --email <owner-email> --name claudebox-weekly --quiet \
      --scope digest:read --scope feedback:sign --scope digest:send \
      --scope events:read --scope season:read --scope season:write
    # pipe the output straight into:
@@ -118,13 +120,13 @@ ticket downloads, cost edits, the season planner, digest and sync answer
 403. The scope's leak analysis is next to `SCOPE_EVENTS_INGEST` in
 `apps/api/src/kp_api/domain/scopes.py`.
 
-Mint it on the prod VM and place it on the claudebox without it touching a
+Mint it in the API's container and place it on the claudebox without it touching a
 terminal or another process's argv:
 
 ```bash
-# on the prod VM, from /opt/kp:
-docker compose -f infra/docker-compose.yml --env-file .env exec -T api \
-  python -m kp_api.cli mint-pat --email <owner-email> --name claudebox-ingest --quiet \
+# on the Proxmox host ($ct as in step 4 above)
+pct exec "$ct" -- sh -c 'cd /app && exec python -m kp_api.cli "$@"' sh \
+  mint-pat --email <owner-email> --name claudebox-ingest --quiet \
   --scope events:read --scope events:ingest \
   | ssh claudebox 'umask 077; mkdir -p ~/.config/kulturni-prehled \
       && f=~/.config/kulturni-prehled/kp-ingest-token \
@@ -148,7 +150,7 @@ printf 'Authorization: Bearer %s\n' "$(cat "$f")" \
 
 The restricted runs (weekly, season planning) cannot read the file: it is
 in `denied-tools.txt`, like `kp-token`. To revoke it, delete its row
-(`name = 'claudebox-ingest'`) from `auth_personal_tokens` on the VM and mint
+(`name = 'claudebox-ingest'`) from `auth_personal_tokens` in the database and mint
 a fresh one.
 
 ## No 1Password on this box

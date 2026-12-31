@@ -93,17 +93,19 @@ divadlo template + symlink + uncomment. No aggregator changes.
    describes.
 
 3. **SPA access** — the planner is home-only and **login-less**: set
-   `WEB_TRUSTED_LAN=true` in `/opt/kp/.env` (direct requests from the
+   `WEB_TRUSTED_LAN=true` in the API's environment
+   ([`infra/deploy/README.md`](../../infra/deploy/README.md)) (direct requests from the
    home network authenticate automatically with season-only scopes;
    Cloudflare-tunneled requests never do). Reach it at
    `http://<LAN name>:18000/app`, over Tailscale, or — optional
    HTTPS niceness — `https://kulturniprehled-plan.bastla.com/app`:
 
    - OPNsense host override `kulturniprehled-plan.bastla.com` →
-     192.168.20.101 (done 2026-08-09; internal-only, no public record).
-   - On the VM: `docker compose -f docker-compose.yml -f
-     compose.internal-web.yml up -d caddy` with `KP_INTERNAL_HOSTNAME` +
-     `CLOUDFLARE_DNS_API_TOKEN` in `/opt/kp/.env` (LE cert via DNS-01).
+     Caddy's LAN IP, e.g. `192.0.2.10` (internal-only, no public record).
+   - Caddy with a Let's Encrypt certificate via DNS-01: in production the
+     container `kulturniprehled-caddy`, with Compose
+     `compose.internal-web.yml`
+     ([`infra/deploy/README.md`](../../infra/deploy/README.md)).
    - Away from home the name resolves as long as the tailnet uses the
      home DNS (split DNS / subnet router); otherwise use the LAN URL
      over Tailscale directly.
